@@ -22,24 +22,35 @@ public class FileShareProvider extends ContentProvider {
 
     private File fileFor(Uri u) {
         String name = u.getLastPathSegment();
-        return new File(getContext().getExternalFilesDir(null), name);
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
+            return null;
+        }
+        File base = getContext().getExternalFilesDir(null);
+        if (base == null) return null;
+        File file = new File(base, name);
+        if (!name.equals(file.getName())) return null;
+        return file;
     }
 
     @Override public boolean onCreate() { return true; }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        return ParcelFileDescriptor.open(fileFor(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+        File file = fileFor(uri);
+        if (file == null || !file.isFile()) throw new FileNotFoundException("Invalid file");
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         File f = fileFor(uri);
         MatrixCursor c = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
-        c.addRow(new Object[]{f.getName(), f.length()});
+        if (f != null && f.isFile()) c.addRow(new Object[]{f.getName(), f.length()});
         return c;
     }
 
     @Override public String getType(Uri uri) {
-        String n = fileFor(uri).getName().toLowerCase(java.util.Locale.US);
+        File f = fileFor(uri);
+        if (f == null) return null;
+        String n = f.getName().toLowerCase(java.util.Locale.US);
         if (n.endsWith(".txt")) return "text/plain";
         if (n.endsWith(".log")) return "text/plain";
         return "application/zip";

@@ -438,7 +438,7 @@ public class MainActivity extends Activity {
         LinearLayout card = cardBox();
         final EditText nameField = field(prefs.getString("user", "admin"), false);
         final EditText ipField = field(prefs.getString("ip", "192.168.1.1"), false);
-        final EditText pwdField = field(prefs.getString("pwd", ""), true);
+        final EditText pwdField = field(CredentialStore.load(this), true);
         fieldRow(card, "اسم المستخدم", nameField, false);
         fieldRow(card, "IP الراوتر", ipField, false);
         fieldRow(card, "الباسورد", pwdField, true);
@@ -498,8 +498,8 @@ public class MainActivity extends Activity {
                         final boolean ok = router.login(ip, user, pwd);
                         final String err = router.getLastError();
                         if (ok) {
-                            prefs.edit().putString("ip", ip).putString("pwd", pwd)
-                                    .putString("user", user).apply();
+                            prefs.edit().putString("ip", ip).putString("user", user).apply();
+                            CredentialStore.save(MainActivity.this, pwd);
                             loadAll();
                         }
                         ui.post(new Runnable() {
@@ -1774,7 +1774,7 @@ public class MainActivity extends Activity {
         LinearLayout pw = hrow();
         pw.setBackground(round(FIELD, 14, this));
         pw.setPadding(dpx(14), dpx(6), dpx(14), dpx(6));
-        EditText pf = field(prefs.getString("pwd", ""), true);
+        EditText pf = field(CredentialStore.load(this), true);
         pf.setBackground(null);
         pf.setFocusable(false);
         pf.setPadding(0, dpx(10), 0, dpx(10));
@@ -1883,7 +1883,7 @@ public class MainActivity extends Activity {
 
         final String ip = router.host;
         final String user = prefs.getString("user", "admin");
-        final String pwd = prefs.getString("pwd", "");
+        final String pwd = CredentialStore.load(this);
 
         new Thread(new Runnable() {
             @Override public void run() {
