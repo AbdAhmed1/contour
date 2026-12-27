@@ -4,7 +4,11 @@ A native Android app that talks to the web UI of the **TP-Link VN020-F3** router
 so the owner can see connected devices, block them, change the Wi-Fi name/password, set a per-device speed limit
 and read total usage from the phone.
 
-**Status: blocked on one thing — the router rejects every login attempt with `71233`.**
+**Status: login works. The data path is the open problem — every data call answers `404`.**
+
+Login was solved on the device: the classic path expects `UserName` as the *raw* username under RSA, not
+`base64(username)`. With that fixed the router returns `$.ret = 0`, issues a `JSESSIONID`, and the home page
+carries a real `token`. Data calls (`/cgi?<act>`) still return `404`, which is what we are working on now.
 
 ---
 
@@ -33,54 +37,65 @@ and read total usage from the phone.
   code can be read instead of guessed at.
 * `Diag.java` — raw HTTP/TLS probes with the exact status line, headers and body of every step.
 
-## The login path we use
-
-This firmware answers on the **classic** path, not the GDPR one:
+## The login path we use (verified on the device, 27 Dec)
 
 ```
 POST /cgi/getParm            -> var ee="010001"; var nn="<256 hex>"; var seq="0"; $.ret=0;
-POST /cgi/login?UserName=<RSA(base64("admin"))>&Passwd=<RSA(base64(password))>&Action=1&LoginStatus=0
+POST /cgi/login?UserName=<RSA("admin")>&Passwd=<RSA(base64(password))>&Action=1&LoginStatus=0
                              -> $.ret = 0 on success, 71233 = wrong password
 GET  /                       -> var token="..."   (sent back as the TokenID header)
-POST /cgi?<act>              -> body: "<act>\r\n[<OID>#<stack>#<parent>]0,<n>\r\n<attrs>"
+POST /cgi/clearBusy
+POST /cgi?<act>              -> body: "[<OID>#<stack>#<parent>]0,<n>\r\n<attrs>"
 ```
 
-* RSA: PKCS#1 v1.5 padding, 256 hex chars for the 1024-bit key.
-* `/cgi/getGDPRParm` and `/cgi_gdpr` both answer **500** on this unit, so the GDPR/encrypted-envelope path is
-  not available here.
-* Without a session every data call (`/cgi?1`, `/cgi/info`, `/cgi_gdpr`) answers **500**, so there is no
-  unauthenticated read path.
+**The detail that broke us for hours:** `UserName` is RSA over the *plain* username (`admin`), while `Passwd` is
+RSA over `base64(password)`. Using `base64` for the username as well still returns `71233`, so it looks exactly
+like a wrong password.
 
-## The problem
+* RSA: PKCS#1 v1.5 padding, 256 hex chars for the 1024-bit key (`encrypt.js` `$.rsa.encrypt`).
+* `/cgi/getGDPRParm` and `/cgi_gdpr` answer **500** on this unit (`INCLUDE_LOGIN_GDPR_ENCRYPT = 0`), so the
+  encrypted-envelope path does not exist here.
+* Without a session every data call answers **500**; after login they answer **404**.
+* Lockout counters (from `frame/login.htm`): `authTimes` counts failed attempts, at `>= 5` the router locks for
+  `600 - forbidTime` seconds (10 minutes).
 
-`/cgi/login` returns **`71233` (`ERR_HTTP_ERR_USER_PWD_NOT_CORRECT`) for every password tried**, including the
-value printed on the router's sticker. The request shape is accepted — the router decrypts the RSA payload and
-reaches its password comparison — so this is a credential rejection, not a malformed request.
+## The problem now: data calls answer 404
 
-At the same time the router serves the **open-WAN setup wizard** to every unauthenticated visitor instead of a
-login form:
+With a valid session and a real token, every data call comes back `404 Not Found` (106-byte HTML body):
 
-* `GET /` returns the shell page whose script calls `$.loadPage("pc-scroll", "openWan.htm")`
-* `openWan.htm` is the first-time internet-setup page (PPP username + `@tedata.net.eg` suffix + password + Next)
-* the firmware picks wizard vs login from `X_TP_IsFD` inside `IGD_DEV_INFO` (`1` = first run, `3` = done); the
-  flag was never cleared when the line was configured, and clearing it needs a logged-in data call
-* the admin login form on this firmware has **no username field**, so a page with both fields is the wizard,
-  not the login
+```
+POST /cgi?5
+TokenID: d6f60bce803ef6b3b8d71c7e52674a
+Content-Type: text/plain
 
-The line works fine (the user is online through this router). The admin password was set by the WE technician
-who installed it and is not known to the owner.
+[LAN_HOST_ENTRY#0,0,0,0,0,0#0,0,0,0,0,0]0,4
+IPAddress
+MACAddress
+hostName
+Active
+```
+
+Things we already know and have tried:
+
+* `js/proxy.js` builds the URL as `"/cgi?" + act + "&"`, strips the trailing `&`, and posts the body
+  `[OID#stack#pStack]index,count\r\n` + attribute lines (no leading act line) — that is what we send.
+* `TokenID` is always set (the value from the home page), `Content-Type: text/plain`.
+* The app also tries `POST /cgi` with the act as the first body line, and `POST /cgi?<act>&`; all three are
+  logged with their status and first 160 chars of the response.
+* Attribute lines for a GET are bare names (that is what `$.toStr(array, "=", "\r\n", true)` produces);
+  `name=value` is used for SET.
+
+Also still open from before: the router serves the **open-WAN wizard** to unauthenticated visitors instead of a
+login form (`X_TP_IsFD` never cleared), which is why the admin page never renders in a normal browser.
 
 ## What we want from a review
 
-1. Is there a way into the admin area on this firmware state (wizard flag set, internet up) that does not
-   depend on the admin password — e.g. a different endpoint, an unauthenticated CGI, or a session the httpd
-   issues before login?
-2. Is `71233` really only "wrong password", or can it also be returned when the RSA payload decrypts but the
-   firmware fails to match its own encoding (e.g. it expects a different plaintext than `base64(password)`)?
-3. Anything in the classic Agile login flow we have wrong: the exact `Passwd` plaintext, `Action`/`LoginStatus`
-   values, or a required header/cookie we are missing.
-4. The post-login data path (`/cgi?<act>` + `TokenID`) is unverified because we never got a session. A note on
-   what that endpoint expects on this firmware would help.
+1. Why would `POST /cgi?5` with a valid `TokenID` and a valid `JSESSIONID` return `404` on this firmware — wrong
+   path (`/cgi` vs `/cgi?<act>` vs something else), a required header, a `Referer`, or a session check that
+   answers 404 instead of 401?
+2. The exact URL and body `$.exe()` produces on the WE build (we only have the generic TD-W9960 `proxy.js`).
+3. Whether `X_TP_IsFD` / the open-WAN state changes which CGI paths exist (the `openWan` page posts to
+   `/cgi_open?`, which suggests a second endpoint family).
 
 ## Build
 

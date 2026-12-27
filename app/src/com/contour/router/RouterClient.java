@@ -33,11 +33,14 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Client for the TP-Link "Agile" web UI used by the WE VN020-F3 (TD-W9960 family).
  *
- * Login:  POST /cgi/getParm  -> ee, nn, seq
- *         AES-128-CBC of "admin\n<password>" with a random key/iv,
- *         RSA-512 signature over "key=<k>&iv=<iv>&h=<md5>&s=<seq+len>"
- *         POST /cgi/login?data=..&sign=..&Action=1&LoginStatus=0&isMobile=1
+ * Login on the WE VN020-F3 (classic path, verified on the device):
+ *         POST /cgi/getParm  -> var ee, var nn (1024-bit), var seq
+ *         POST /cgi/login?UserName=<RSA(username)>&Passwd=<RSA(base64(password))>
+ *                         &Action=1&LoginStatus=0      -> $.ret = 0 or 71233
  *         GET / -> var token="..."  (sent back as the TokenID header)
+ *         POST /cgi?<act> with a "[<OID>#<stack>#<parent>]0,<n>" body
+ * The GDPR variant (/cgi/getGDPRParm + /cgi_gdpr with an AES envelope) answers 500
+ * on this unit and is kept only as an optional first try.
  *
  * Data:   POST /cgi?<act>   body: [OID#stack#parentStack]index,count\r\nattr=value\r\n...
  *         acts: 1 get, 2 set, 3 add, 4 del, 5 list, 7 op, 8 cgi
@@ -59,6 +62,7 @@ public class RouterClient {
     private final java.util.LinkedHashMap<String, String> cookies = new java.util.LinkedHashMap<String, String>();
     private int lastStatus = 0;
     private String lastLocation = null;
+    private String lastHead = "";
     private String aesKey = "", aesIv = "", loginHash = "";
     private StringBuilder trace = new StringBuilder();
 
@@ -177,14 +181,19 @@ public class RouterClient {
             loginHash = md5Hex(user + pwd);
 
             stage = "login";
-            String u = rsaHex(b64(user));
+            String u = rsaHex(user);
+            trace.append("user sign raw=").append(cut(u, 40))
+                    .append(" | b64variant=").append(cut(rsaHex(b64(user)), 40)).append("\n");
             String p = rsaHex(b64(pwd));
             trace.append("sign len=").append(p.length()).append(" head=").append(cut(p, 40)).append("\n");
             String body = decryptResp(getSoft("/cgi/login?UserName=" + enc(u) + "&Passwd=" + enc(p)
                     + "&Action=1&LoginStatus=0", "POST", "", false));
             int ret = retOf(body);
-            trace.append("login[").append(lastStatus).append("] ret=").append(ret)
-                    .append(" ").append(cut(body, 120)).append("\n");
+            trace.append("login[").append(lastStatus).append("] ret=").append(ret).append("\n");
+            if (ret != 0) {
+                trace.append("login body(").append(body.length()).append("): ").append(cut(body, 400)).append("\n");
+                trace.append("login head: ").append(cut(lastHead, 300)).append("\n");
+            }
             if (ret == 71233) {
                 lastError = "الباسورد غلط — اكتب باسورد الأدمن بتاع الراوتر";
                 return false;
@@ -196,6 +205,7 @@ public class RouterClient {
             stage = "token";
             // pull the session token out of the main page
             String home = get("/");
+            boolean wizard = home.contains("openWan");
             token = "0";
             Matcher mt = Pattern.compile("var\\s+token\\s*=\\s*[\"']([^\"']*)[\"']").matcher(home);
             boolean found = mt.find();
@@ -205,11 +215,17 @@ public class RouterClient {
             }
             if (found) token = mt.group(1);
             trace.append("home[").append(lastStatus).append("] len=").append(home.length())
-                    .append(" token=").append(token).append(" cookies=").append(cookies).append("\n");
-            if (home.contains("pc-login-password")) {
-                lastError = "الدخول فشل";
+                    .append(" token=").append(token).append(" wizard=").append(wizard)
+                    .append(" cookies=").append(cookies).append("\n");
+            if (wizard || "0".equals(token)) {
+                lastError = "الدخول اترفض: الراوتر لسه بيقدّم " + (wizard ? "معالج الإعداد" : "صفحة بدون توكن")
+                        + " (توكن=" + token + ")";
                 return false;
             }
+            try {
+                post("/cgi/clearBusy", "", true);
+                trace.append("clearBusy ok\n");
+            } catch (Throwable ignored) { }
             loggedIn = true;
             return true;
         } catch (Exception ex) {
@@ -263,14 +279,25 @@ public class RouterClient {
                 count++;
             }
         }
-        String plain = act + "\r\n[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
-        String resp = gdprPost(plain);
-        List<Map<String, String>> out = parse(resp);
-        if (out.isEmpty() && !resp.trim().startsWith("[")) {
-            String alt = post("/cgi?" + act, "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb, true);
-            out = parse(alt);
+        String classic = "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
+        String[] urls = {"/cgi?" + act, "/cgi", "/cgi?" + act + "&"};
+        String[] bodies = {classic, act + "\r\n" + classic, classic};
+        String names[] = {"url-act", "act-in-body", "url-act-amp"};
+        for (int i = 0; i < urls.length; i++) {
+            try {
+                String resp = post(urls[i], bodies[i], true);
+                trace.append("data ").append(names[i]).append(" ").append(urls[i])
+                        .append("[").append(lastStatus).append("] ").append(cut(resp, 160)).append("\n");
+                if (lastStatus == 200 && resp != null && !resp.trim().isEmpty()) {
+                    List<Map<String, String>> out = parse(resp);
+                    if (!out.isEmpty()) return out;
+                }
+            } catch (Throwable t) {
+                trace.append("data ").append(names[i]).append(" ").append(urls[i])
+                        .append(" failed ").append(fullErr(t)).append("\n");
+            }
         }
-        return out;
+        return new ArrayList<Map<String, String>>();
     }
 
     /** This firmware sends data requests encrypted to /cgi_gdpr, signed with h=..&s=seq+len. */
@@ -305,7 +332,12 @@ public class RouterClient {
             String sign = rsaHex("h=" + loginHash + "&s=" + (seq + b64.length()));
             String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
             sb.append("TokenID=").append(token).append(" plain: ").append(cut(plain, 110)).append("\n");
-            byte[] resp = rawBytes("/cgi_gdpr?", "POST", body, true);
+            byte[] resp = rawBytes("/cgi?" + act, "POST", plain.substring(plain.indexOf('[')), true);
+            String first = new String(resp, "ISO-8859-1");
+            if (first.contains("404") || first.contains("500")) {
+                sb.append("classic gave ").append(first.split("\r\n")[0]).append("\n");
+                resp = rawBytes("/cgi", "POST", plain, true);
+            }
             String all = new String(resp, "ISO-8859-1");
             int sep = all.indexOf("\r\n\r\n");
             String head = sep < 0 ? all : all.substring(0, sep);
@@ -366,8 +398,9 @@ public class RouterClient {
         try {
             cookies.clear();
             token = "0";
-            String body = "1\r\n[IGD_DEV_INFO#0,0,0,0,0,0#0,0,0,0,0,0]0,3\r\nmodelName\r\ndescription\r\nX_TP_IsFD\r\n";
-            sb.append(show("POST /cgi?1", rawBytes("/cgi?1", "POST", body, true)));
+            String classic = "[IGD_DEV_INFO#0,0,0,0,0,0#0,0,0,0,0,0]0,3\r\nmodelName\r\ndescription\r\nX_TP_IsFD\r\n";
+            String body = classic;
+            sb.append(show("POST /cgi?1", rawBytes("/cgi?1", "POST", classic, true)));
             sb.append("cookies=").append(cookies).append("\n");
             sb.append(show("GET /cgi/info", rawBytes("/cgi/info", "GET", null, true)));
             String parm = decryptResp(getSoft("/cgi/getParm", "POST", "", false));
@@ -598,6 +631,7 @@ public class RouterClient {
             }
         }
         lastStatus = code;
+        lastHead = head;
         lastLocation = null;
         boolean chunked = false;
         int len = -1;
