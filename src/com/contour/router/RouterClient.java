@@ -279,25 +279,11 @@ public class RouterClient {
                 count++;
             }
         }
-        String classic = "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
-        String[] urls = {"/cgi?" + act, "/cgi", "/cgi?" + act + "&"};
-        String[] bodies = {classic, act + "\r\n" + classic, classic};
-        String names[] = {"url-act", "act-in-body", "url-act-amp"};
-        for (int i = 0; i < urls.length; i++) {
-            try {
-                String resp = post(urls[i], bodies[i], true);
-                trace.append("data ").append(names[i]).append(" ").append(urls[i])
-                        .append("[").append(lastStatus).append("] ").append(cut(resp, 160)).append("\n");
-                if (lastStatus == 200 && resp != null && !resp.trim().isEmpty()) {
-                    List<Map<String, String>> out = parse(resp);
-                    if (!out.isEmpty()) return out;
-                }
-            } catch (Throwable t) {
-                trace.append("data ").append(names[i]).append(" ").append(urls[i])
-                        .append(" failed ").append(fullErr(t)).append("\n");
-            }
-        }
-        return new ArrayList<Map<String, String>>();
+        String body = "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
+        String resp = post("/cgi?" + act, body, true);
+        trace.append("data /cgi?").append(act).append(" ").append(oid)
+                .append("[").append(lastStatus).append("] ").append(cut(resp, 200)).append("\n");
+        return parse(resp);
     }
 
     /** This firmware sends data requests encrypted to /cgi_gdpr, signed with h=..&s=seq+len. */
@@ -306,6 +292,50 @@ public class RouterClient {
         String sign = rsaHexChunked("h=" + loginHash + "&s=" + (seq + b64.length()));
         String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
         return decryptResp(post("/cgi_gdpr?", body, true));
+    }
+
+    /* ------------------------------------------------------------------ ops + extras */
+
+    /** ACT_OP: a firmware operation, not an OID. Reboot is [ACT_REBOOT#...]0,0 on /cgi?7. */
+    public void op(String opName) throws Exception {
+        run(ACT_OP, opName, null, null, new String[0]);
+    }
+
+    public void reboot() throws Exception {
+        op("ACT_REBOOT");
+    }
+
+    /**
+     * Rename a client the way networkMap.htm does it: ACT_SET on LAN_HOST_ENTRY with the row's
+     * stack and a {hostName, MACAddress} payload (INCLUDE_HOSTNAME_EDITABLE=1 in this build).
+     */
+    public void renameHost(String stack, String name, String mac) throws Exception {
+        run(ACT_SET, "LAN_HOST_ENTRY", stack, null, new String[]{"hostName=" + name, "MACAddress=" + mac});
+    }
+
+    /**
+     * The real associated wireless clients. The firmware exposes them read-only:
+     * ACT_OP_WLAN_UPDATE_ASSOC refreshes the table, then act=6 lists LAN_WLAN_ASSOC_DEV.
+     * This unit has no deauth/kick operation at all (9804 = object not found), so it is read-only.
+     */
+    public List<Map<String, String>> wifiClients() throws Exception {
+        op("ACT_OP_WLAN_UPDATE_ASSOC");
+        return list("LAN_WLAN_ASSOC_DEV", "MACAddress", "hostName");
+    }
+
+    /** System log: the web UI reads it as a plain text page, not through an OID. */
+    public String systemLog() throws Exception {
+        return fetch("/cgi/log");
+    }
+
+    /** DIAG_TOOL carries the router's own internet self-test state and the stack the op needs. */
+    public Map<String, String> diagTool() throws Exception {
+        return get("DIAG_TOOL", null, "LastResult");
+    }
+
+    /** ACT_OP ACT_DIAG_STARTDIAG runs the router's own connectivity test (what diagnostic.htm starts). */
+    public void startDiag(String stack) throws Exception {
+        run(ACT_OP, "ACT_DIAG_STARTDIAG", stack, null, new String[0]);
     }
 
     public String dataTrace() {
@@ -357,26 +387,49 @@ public class RouterClient {
         List<Map<String, String>> out = new ArrayList<Map<String, String>>();
         Map<String, String> cur = null;
         for (String raw : resp.split("\n")) {
-            String line = raw.replace("\r", "");
+            String line = raw.replace("\r", "").trim();
             if (line.isEmpty()) continue;
-            if (line.charAt(0) == '[') {
-                int close = line.indexOf(']');
+            int br = line.indexOf('[');
+            if (br >= 0) {
+                int close = line.indexOf(']', br);
                 if (close < 0) continue;
-                String inside = line.substring(1, close);
+                String inside = line.substring(br + 1, close).trim();
+                String rest = line.substring(close + 1).trim();
                 if (inside.startsWith("error")) {
-                    String code = line.substring(close + 1).trim();
-                    throw new Exception("الراوتر رفض الطلب (" + code + ")");
+                    String code = rest.split("\\s+")[0];
+                    int c = 0;
+                    try { c = Integer.parseInt(code); } catch (Exception ignored) { }
+                    if (c != 0) throw new Exception("الراوتر رفض الطلب (" + c + ")");
+                    cur = null;
+                    continue;
                 }
-                String[] parts = inside.split("#");
+                String stack;
+                if (inside.contains("#")) {
+                    String[] parts = inside.split("#");
+                    stack = parts.length > 1 ? parts[1] : parts[0];
+                } else {
+                    stack = inside;
+                }
                 cur = new LinkedHashMap<String, String>();
-                if (parts.length > 1) cur.put("__stack", parts[1]);
+                cur.put("__stack", stack);
+                cur.put("__index", rest.split("\\s+")[0]);
                 out.add(cur);
-            } else if (cur != null) {
-                int eq = line.indexOf('=');
-                if (eq > 0) cur.put(line.substring(0, eq), line.substring(eq + 1));
+                putAttrs(cur, rest);
+            } else if (line.contains("=") && cur != null) {
+                putAttrs(cur, line);
             }
         }
         return out;
+    }
+
+    private static void putAttrs(Map<String, String> m, String text) {
+        Matcher mm = Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)=([^=]*?)(?=\\s+[A-Za-z_][A-Za-z0-9_]*=|$)").matcher(text);
+        while (mm.find()) {
+            String k = mm.group(1);
+            String v = mm.group(2).trim();
+            m.put(k, v);
+            m.put(k.toLowerCase(), v);
+        }
     }
 
     /* ------------------------------------------------------------------- http */

@@ -1,0 +1,3044 @@
+package com.contour.router;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Space;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+import static com.contour.router.Ui.*;
+
+public class MainActivity extends Activity {
+
+    private final RouterClient router = new RouterClient();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private FrameLayout root, content, overlay;
+    private LinearLayout nav;
+    private int navInset = 0;
+    private int tab = 0;
+    private boolean connected = false, busy = false;
+    /** Developer mode: technical readouts appear inline in the screens they belong to. Off by default. */
+    private boolean devMode = false;
+
+    private String modelName = "VN020-F3";
+    private String ssid = "", psk = "", hiddenSsid = "0";
+    private String beaconType = "11i", wpaAuth = "PSKAuthentication", wpaEnc = "AESEncryption";
+    private String wlanStack = "0,0,0,0,0,0";
+    private boolean wlanLoaded = false;
+
+    private long rxBytes = -1, txBytes = -1;
+    private long prevRx = -1, prevTx = -1, prevTs = 0;
+    private boolean statEnabled = false;
+    private int statInterval = 10;
+    private boolean statRead = false;
+    private boolean trafficOk = false;
+    private boolean trafficProbed = false;
+    private boolean dslOk = false;
+    private String dslStatus = "";
+    private String dslMod = "";
+    private long dslDown = 0, dslUp = 0, dslDownMax = 0, dslUpMax = 0;
+    private final java.util.List<String[]> ifaces = new java.util.ArrayList<String[]>();
+    private double downMbps = 0, upMbps = 0;
+    private final List<Float> history = new ArrayList<Float>();
+    private final List<Float> historyUp = new ArrayList<Float>();
+    private long uptimeSec = -1;
+
+    private final List<Host> hosts = new ArrayList<Host>();
+    private final List<Host> blocked = new ArrayList<Host>();
+    private final Map<String, int[]> limits = new HashMap<String, int[]>();
+    private String filter = "";
+    private SharedPreferences prefs;
+    private TextView matrixView;
+    private String lastDiag = "";
+
+    static class Host {
+        String name = "", ip = "", mac = "", stack = "0,0,0,0,0,0";
+        int type = 1;
+        boolean active = true;
+        String ruleStack = "", hostStack = "";
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        prefs = getSharedPreferences("contour", MODE_PRIVATE);
+        devMode = prefs.getBoolean("dev", false);
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        setContentView(root);
+
+        content = new FrameLayout(this);
+        content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.addView(content, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        overlay = new FrameLayout(this);
+        overlay.setVisibility(View.GONE);
+        root.addView(overlay, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        nav.setBackgroundColor(0xFF0C0F16);
+        nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        nav.setPadding(dpx(4), dpx(6), dpx(4), dpx(6));
+        nav.setVisibility(View.GONE);
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(MATCH_PARENT, dpx(68));
+        np.gravity = Gravity.BOTTOM;
+        root.addView(nav, np);
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                int b = in.getSystemWindowInsetBottom();
+                if (b != navInset) {
+                    navInset = b;
+                    nav.setPadding(dpx(4), dpx(6), dpx(4), dpx(6) + navInset);
+                    FrameLayout.LayoutParams nlp = (FrameLayout.LayoutParams) nav.getLayoutParams();
+                    nlp.height = dpx(68) + navInset;
+                    nav.setLayoutParams(nlp);
+                    setNavVisible(nav.getVisibility() == View.VISIBLE);
+                }
+                return in;
+            }
+        });
+
+        rebuildNav();
+        try {
+            showConnect();
+        } catch (Throwable t) {
+            TextView err = text(this, "خطأ في البناء: " + t, 13, RED, false);
+            err.setPadding(dpx(16), dpx(40), dpx(16), dpx(16));
+            content.removeAllViews();
+            content.addView(err);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        final RouterClient r = router;
+        new Thread(new Runnable() {
+            @Override public void run() { try { r.logout(); } catch (Throwable ignored) { } }
+        }).start();
+    }
+
+    private int dpx(float v) { return dp(this, v); }
+
+    /* ------------------------------------------------------------------ layout helpers */
+
+    private LinearLayout hrow() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        return r;
+    }
+
+    private void add(LinearLayout p, View v, int w, int h) { add(p, v, w, h, 0); }
+
+    private void add(LinearLayout p, View v, int w, int h, int topMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+        lp.topMargin = topMargin;
+        p.addView(v, lp);
+    }
+
+    private LinearLayout body(boolean scroll) {
+        content.removeAllViews();
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        body.setGravity(Gravity.TOP);
+        body.setPadding(dpx(18), dpx(26), dpx(18), dpx(20));
+        if (scroll) {
+            ScrollView sv = new ScrollView(this);
+            sv.setFillViewport(false);
+            sv.addView(body, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            content.addView(sv, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        } else {
+            content.addView(body, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        }
+        return body;
+    }
+
+    private LinearLayout header(String t, String count) {
+        LinearLayout r = hrow();
+        TextView title = text(this, t, 24, TXT, true);
+        add(r, title, WRAP_CONTENT, WRAP_CONTENT);
+        if (count != null) {
+            TextView b = text(this, count, 12, MUTED, false);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+            b.setMinWidth(dpx(26));
+            b.setPadding(dpx(7), dpx(4), dpx(7), dpx(4));
+            add(r, b, WRAP_CONTENT, WRAP_CONTENT, 0);
+            ((LinearLayout.LayoutParams) b.getLayoutParams()).setMargins(dpx(10), 0, 0, 0);
+        }
+        Space sp = new Space(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
+        slp.weight = 1;
+        r.addView(sp, slp);
+        return r;
+    }
+
+    private LinearLayout sectionRow(String label, String count) {
+        LinearLayout r = hrow();
+        r.setPadding(0, dpx(18), dpx(2), dpx(8));
+        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        TextView b = text(this, count, 12, MUTED, false);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+        b.setMinWidth(dpx(26));
+        b.setPadding(dpx(7), dpx(4), dpx(7), dpx(4));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        blp.setMargins(dpx(10), 0, 0, 0);
+        r.addView(b, blp);
+        Space sp = new Space(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
+        slp.weight = 1;
+        r.addView(sp, slp);
+        return r;
+    }
+
+    private LinearLayout cardBox() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(CARD, 18, this));
+        c.setPadding(dpx(16), dpx(4), dpx(16), dpx(4));
+        return c;
+    }
+
+    private EditText field(String value, boolean password) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextSize(15);
+        e.setTextColor(TXT);
+        e.setHintTextColor(MUTED);
+        e.setBackground(round(FIELD, 14, this));
+        e.setPadding(dpx(14), dpx(13), dpx(14), dpx(13));
+        e.setSingleLine(true);
+        e.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        e.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        return e;
+    }
+
+    private TextView bigButton(String s) {
+        TextView b = text(this, s, 16, 0xFFFFFFFF, true);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+        g.setCornerRadius(dpx(16));
+        b.setBackground(g);
+        b.setPadding(0, dpx(16), 0, dpx(16));
+        return b;
+    }
+
+    private LinearLayout circleButton(int icon, int color) {
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(circle(0xFF1A1F2B, this));
+        b.addView(new Icon(this, icon, color, 17), new LinearLayout.LayoutParams(dpx(17), dpx(17)));
+        return b;
+    }
+
+    /** Round-cornered action with a big legible icon and a one-word caption under it. */
+    private LinearLayout actionPill(int icon, String caption, int color, String desc) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(roundStroke(0xFF141822, 0xFF262C3A, 14, 1, this));
+        b.setPadding(dpx(4), dpx(8), dpx(4), dpx(6));
+        b.setContentDescription(desc);
+        LinearLayout iconWrap = new LinearLayout(this);
+        iconWrap.setGravity(Gravity.CENTER);
+        iconWrap.addView(new Icon(this, icon, color, 24), new LinearLayout.LayoutParams(dpx(24), dpx(24)));
+        b.addView(iconWrap, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(24)));
+        TextView t = text(this, caption, 9.5f, color, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dpx(3), 0, 0);
+        b.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        return b;
+    }
+
+    private LinearLayout pillButton(int icon, String label, int color) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(roundStroke(0xFF141822, 0xFF262C3A, 12, 1, this));
+        b.setPadding(dpx(10), dpx(7), dpx(10), dpx(7));
+        b.addView(new Icon(this, icon, color, 14), new LinearLayout.LayoutParams(dpx(14), dpx(14)));
+        TextView t = text(this, label, 11.5f, color, false);
+        t.setPadding(dpx(5), 0, 0, 0);
+        b.addView(t, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return b;
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    /* ------------------------------------------------------------------ nav */
+
+    private void rebuildNav() {
+        nav.removeAllViews();
+        String[] labels = {"الأجهزة", "الحظر", "الشبكة", "الاستهلاك", "الإعدادات"};
+        int[] icons = {Icon.PHONE, Icon.BAN, Icon.GLOBE, Icon.CHART, Icon.SUN};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            int color = i == tab ? ACCENT : MUTED;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.addView(new Icon(this, icons[i], color, 22), new LinearLayout.LayoutParams(dpx(22), dpx(22)));
+            TextView tv = text(this, labels[i], 11, color, false);
+            tv.setPadding(0, dpx(4), 0, 0);
+            item.addView(tv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { goTab(idx); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            lp.weight = 1;
+            nav.addView(item, lp);
+        }
+    }
+
+    private void goTab(int idx) {
+        if (!connected) { showConnect(); return; }
+        tab = idx;
+        rebuildNav();
+        switch (idx) {
+            case 0: showDevices(); break;
+            case 1: showBlock(); break;
+            case 2: showNetwork(); break;
+            case 3: showUsage(); break;
+            default: showSettings(); break;
+        }
+    }
+
+    /** Marks which tab the page belongs to, so the bar can never disagree with the page. */
+    private void markTab(int idx) {
+        tab = idx;
+        rebuildNav();
+    }
+
+    private void setNavVisible(boolean v) {
+        nav.setVisibility(v ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        p.bottomMargin = v ? dpx(68) + navInset : 0;
+        content.setLayoutParams(p);
+    }
+
+    /* ------------------------------------------------------------------ connect */
+
+    private void showConnect() {
+        connected = false;
+        setNavVisible(false);
+        LinearLayout col = body(true);
+        col.setPadding(dpx(20), dpx(30), dpx(20), dpx(24));
+
+        add(col, header("الاتصال", null), MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout stRow = hrow();
+        stRow.setPadding(0, dpx(10), 0, 0);
+        TextView stChip = text(this, "غير متصل", 12, RED, true);
+        stChip.setGravity(Gravity.CENTER);
+        stChip.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
+        stChip.setPadding(dpx(12), dpx(6), dpx(12), dpx(6));
+        stRow.addView(stChip, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        stRow.addView(text(this, "  مفيش جلسة لحد ما تدوس اتصال", 11.5f, MUTED, false),
+                new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        Space stSp = new Space(this);
+        LinearLayout.LayoutParams stSplp = new LinearLayout.LayoutParams(0, 1);
+        stSplp.weight = 1;
+        stRow.addView(stSp, stSplp);
+        TextView devBtn = text(this, devMode ? "مطور · مفعل" : "مطور", 10.5f,
+                devMode ? ACCENT : 0xFF3A4152, false);
+        devBtn.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
+        devBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                devMode = !devMode;
+                prefs.edit().putBoolean("dev", devMode).apply();
+                showConnect();
+            }
+        });
+        stRow.addView(devBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        add(col, stRow, MATCH_PARENT, WRAP_CONTENT);
+
+        if (devMode) {
+            matrixView = text(this, "TLS 1.0 + AES128-CBC-SHA", 11, 0xFF9AA4BA, false);
+            matrixView.setTypeface(android.graphics.Typeface.MONOSPACE);
+            matrixView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            matrixView.setGravity(Gravity.LEFT);
+            matrixView.setTextIsSelectable(true);
+            matrixView.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
+            matrixView.setBackground(round(0xFF10131B, 10, this));
+            add(col, matrixView, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+            TextView shareBtn = text(this, "مشاركة النتيجة", 12, ACCENT, true);
+            shareBtn.setGravity(Gravity.CENTER);
+            shareBtn.setBackground(round(CARD, 12, this));
+            shareBtn.setPadding(0, dpx(10), 0, dpx(10));
+            shareBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { shareResult(); }
+            });
+            add(col, shareBtn, MATCH_PARENT, WRAP_CONTENT, dpx(6));
+        }
+
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        hero.setPadding(0, dpx(44), 0, dpx(30));
+
+        FrameLayout circle = new FrameLayout(this);
+        GradientDrawable outer = new GradientDrawable();
+        outer.setShape(GradientDrawable.OVAL);
+        outer.setColor(0xFF10131B);
+        outer.setStroke(dpx(1), 0xFF2A2545);
+        circle.setBackground(outer);
+        Icon ri = new Icon(this, Icon.ROUTER, ACCENT, 54);
+        FrameLayout.LayoutParams rip = new FrameLayout.LayoutParams(dpx(54), dpx(54));
+        rip.gravity = Gravity.CENTER;
+        circle.addView(ri, rip);
+        add(hero, circle, dpx(148), dpx(148));
+
+        if (devMode) {
+            TextView mn = text(this, "TP-Link " + modelName, 13, MUTED, false);
+            mn.setPadding(0, dpx(16), 0, 0);
+            add(hero, mn, WRAP_CONTENT, WRAP_CONTENT);
+        }
+        add(col, hero, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        LinearLayout card = cardBox();
+        final EditText nameField = field(prefs.getString("user", "admin"), false);
+        final EditText ipField = field(prefs.getString("ip", "192.168.1.1"), false);
+        final EditText pwdField = field(prefs.getString("pwd", ""), true);
+        fieldRow(card, "اسم المستخدم", nameField, false);
+        fieldRow(card, "IP الراوتر", ipField, false);
+        fieldRow(card, "الباسورد", pwdField, true);
+        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(6));
+        if (devMode) {
+        final TextView probeBig = bigButton("افحص الراوتر من غير باسورد");
+        probeBig.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ip = ipField.getText().toString().trim();
+                if (ip.isEmpty()) ip = "192.168.1.1";
+                router.useHost(ip);
+                toast("بفحص…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final String r = router.probeOpen();
+                        ui.post(new Runnable() {
+                            @Override public void run() { showFilesResult(r); }
+                        });
+                    }
+                }).start();
+            }
+        });
+        add(col, probeBig, MATCH_PARENT, dpx(54), dpx(14));
+        }
+
+
+        final TextView status = text(this, "", 13, GREEN, false);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, dpx(16), 0, dpx(6));
+        status.setVisibility(View.GONE);
+        add(col, status, MATCH_PARENT, WRAP_CONTENT);
+
+        final TextView btn = bigButton("اتصال");
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String ip = ipField.getText().toString().trim();
+                final String pwd = pwdField.getText().toString();
+                String rname = nameField.getText().toString().trim();
+                if (rname.isEmpty()) rname = "admin";
+                final String user = rname;
+                if (ip.isEmpty()) { toast("اكتب IP الراوتر"); return; }
+                if (pwd.isEmpty()) { toast("اكتب باسورد الراوتر"); return; }
+                if (busy) return;
+                long last = prefs.getLong("lastTry", 0L);
+                long wait = 60000L - (System.currentTimeMillis() - last);
+                if (wait > 0) {
+                    toast("استنى " + ((wait + 999) / 1000) + " ثانية قبل محاولة تانية");
+                    return;
+                }
+                busy = true;
+                prefs.edit().putLong("lastTry", System.currentTimeMillis()).apply();
+                btn.setText("بجرب...");
+                status.setVisibility(View.GONE);
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        RouterClient.bindToWifi(MainActivity.this);
+                        final boolean ok = router.login(ip, user, pwd);
+                        final String err = router.getLastError();
+                        if (ok) {
+                            prefs.edit().putString("ip", ip).putString("pwd", pwd)
+                                    .putString("user", user).apply();
+                            loadAll();
+                        }
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                busy = false;
+                                btn.setText("اتصال");
+                                if (ok) {
+                                    connected = true;
+                                    setNavVisible(true);
+                                    goTab(0);
+                                } else {
+                                    final String msg = err == null || err.isEmpty() ? "مش قادر أدخل" : err;
+                                    status.setText(msg);
+                                    status.setTextColor(RED);
+                                    status.setVisibility(View.VISIBLE);
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        add(col, btn, MATCH_PARENT, dpx(54), dpx(8));
+
+        if (devMode) {
+        LinearLayout fileRow = hrow();
+        TextView dlBtn = text(this, "تنزيل ملفات الراوتر", 12.5f, ACCENT, true);
+        dlBtn.setGravity(Gravity.CENTER);
+        dlBtn.setBackground(round(CARD, 12, this));
+        dlBtn.setPadding(0, dpx(12), 0, dpx(12));
+        dlBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ip = ipField.getText().toString().trim();
+                if (ip.isEmpty()) ip = "192.168.1.1";
+                router.useHost(ip);
+                downloadUi();
+            }
+        });
+        LinearLayout.LayoutParams fl1 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        fl1.weight = 3;
+        fileRow.addView(dlBtn, fl1);
+
+        TextView shBtn = text(this, "مشاركة الملفات", 12.5f, MUTED, true);
+        shBtn.setGravity(Gravity.CENTER);
+        shBtn.setBackground(round(CARD, 12, this));
+        shBtn.setPadding(0, dpx(12), 0, dpx(12));
+        shBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { shareFiles(); }
+        });
+        LinearLayout.LayoutParams fl2 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        fl2.weight = 2;
+        fl2.setMargins(dpx(8), 0, 0, 0);
+        fileRow.addView(shBtn, fl2);
+
+        add(col, fileRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        TextView openProbe = text(this, "الفحص بيقرا بيانات الراوتر من غير أي باسورد", 11.5f, 0xFF6E7891, false);
+        openProbe.setGravity(Gravity.CENTER);
+        openProbe.setPadding(0, dpx(12), 0, 0);
+        add(col, openProbe, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView diagBtn = text(this, "تشخيص الاتصال", 12.5f, MUTED, false);
+        diagBtn.setGravity(Gravity.CENTER);
+        diagBtn.setPadding(0, dpx(16), 0, dpx(6));
+        diagBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showDiag(ipField.getText().toString().trim(), null);
+            }
+        });
+        add(col, diagBtn, MATCH_PARENT, WRAP_CONTENT);
+        }
+    }
+
+    private void fieldRow(LinearLayout card, String label, final EditText f, boolean eye) {
+        LinearLayout r = hrow();
+        r.setPadding(0, dpx(10), 0, dpx(10));
+        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        flp.weight = 1;
+        flp.setMargins(dpx(14), 0, 0, 0);
+        r.addView(f, flp);
+        if (eye) {
+            final boolean[] shown = {false};
+            final LinearLayout eyeBtn = circleButton(Icon.EYE, MUTED);
+            eyeBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    shown[0] = !shown[0];
+                    f.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
+                            ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                            : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                    ((Icon) eyeBtn.getChildAt(0)).setType(shown[0] ? Icon.EYE_OFF : Icon.EYE);
+                }
+            });
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dpx(34), dpx(34));
+            elp.setMargins(dpx(10), 0, 0, 0);
+            r.addView(eyeBtn, elp);
+        }
+        add(card, r, MATCH_PARENT, WRAP_CONTENT);
+    }
+
+    /* ------------------------------------------------------------------ diag */
+
+    private void showDiag(final String ip, String errMsg) {
+        markTab(4);
+        LinearLayout page = body(false);
+        add(page, header("تشخيص", null), MATCH_PARENT, WRAP_CONTENT);
+
+        TextView note = text(this, "ابعت صورة الشاشة دي. الرسالة: " + (errMsg == null ? "—" : errMsg),
+                12, MUTED, false);
+        note.setPadding(0, dpx(8), 0, dpx(10));
+        add(page, note, MATCH_PARENT, WRAP_CONTENT);
+
+        final TextView tv = text(this, "بجرب…", 10, TXT, false);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        tv.setGravity(Gravity.LEFT);
+        tv.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
+        tv.setBackground(round(CARD, 14, this));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH_PARENT, 0);
+        slp.weight = 1;
+        page.addView(sv, slp);
+
+        final String[] full = {""};
+
+        LinearLayout btns = hrow();
+        TextView copy = text(this, "نسخ", 14, TXT, true);
+        copy.setGravity(Gravity.CENTER);
+        copy.setBackground(round(CARD, 14, this));
+        copy.setPadding(0, dpx(14), 0, dpx(14));
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                android.content.ClipboardManager cm =
+                        (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("contour", full[0]));
+                toast("اتنسخ");
+            }
+        });
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        c1.weight = 1;
+        btns.addView(copy, c1);
+
+        TextView back = text(this, "رجوع", 14, MUTED, true);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(round(CARD, 14, this));
+        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (connected) goTab(tab);
+                else showConnect();
+            }
+        });
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        c2.weight = 1;
+        c2.setMargins(dpx(10), 0, 0, 0);
+        btns.addView(back, c2);
+
+        add(page, btns, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                RouterClient.bindToWifi(MainActivity.this);
+                if (HelloProbe.LAST.isEmpty()) HelloProbe.compact(ip, 443);
+                String loginTrace = router.getTrace();
+                List<Diag.Probe> probes = Diag.run(ip, gatewayAddress());
+                StringBuilder sb = new StringBuilder();
+                sb.append(wifiInfo()).append("\n\n");
+                if (loginTrace != null && !loginTrace.isEmpty()) {
+                    sb.append("=== login trace\n").append(loginTrace).append("\n");
+                }
+                String dataTrace = router.dataTrace();
+                if (dataTrace != null && !dataTrace.isEmpty()) {
+                    sb.append("=== data trace\n").append(dataTrace).append("\n");
+                }
+                for (Diag.Probe p : probes) {
+                    sb.append("=== ").append(p.label).append("\n").append(p.result).append("\n\n");
+                }
+                full[0] = sb.toString();
+                lastDiag = sb.toString();
+                final String text = sb.toString();
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        tv.setText(text);
+                        webViewProbe(tv, text, ip);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void startMatrixProbe() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { RouterClient.bindToWifi(MainActivity.this); } catch (Throwable ignored) { }
+                String ip = gatewayAddress();
+                if (ip == null || ip.isEmpty()) ip = "192.168.1.1";
+                final String r = HelloProbe.compact(ip, 443);
+                try {
+                    java.io.File dir = getExternalFilesDir(null);
+                    if (dir == null) dir = getFilesDir();
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(dir, "matrix.txt"));
+                    fo.write(r.getBytes("UTF-8"));
+                    fo.close();
+                } catch (Throwable ignored) { }
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (matrixView != null) matrixView.setText(r);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void shareResult() {
+        StringBuilder sb = new StringBuilder();
+        if (!lastDiag.isEmpty()) {
+            sb.append(lastDiag).append("\n\n");
+        } else {
+            sb.append(HelloProbe.LAST).append("\n");
+            sb.append(wifiInfo()).append("\n");
+        }
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(android.content.Intent.EXTRA_SUBJECT, "Contour diag");
+        i.putExtra(android.content.Intent.EXTRA_TEXT, sb.toString());
+        startActivity(android.content.Intent.createChooser(i, "مشاركة النتيجة"));
+    }
+
+    private void downloadUi() {
+        toast("بنزّل الملفات…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.io.File dir = new java.io.File(getExternalFilesDir(null), "ui");
+                final String res = UiFetch.run(router, dir);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        showFilesResult(res);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void showFilesResult(String res) {
+        LinearLayout page = body(true);
+        add(page, header("ملفات الراوتر", null), MATCH_PARENT, WRAP_CONTENT);
+
+        TextView tv = text(this, res, 11, TXT, false);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        tv.setGravity(Gravity.LEFT);
+        tv.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
+        tv.setBackground(round(CARD, 12, this));
+        add(page, tv, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        TextView share = bigButton("مشاركة الملفات (zip)");
+        share.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { shareFiles(); }
+        });
+        add(page, share, MATCH_PARENT, dpx(52), dpx(14));
+
+        TextView back = text(this, "رجوع", 14, MUTED, true);
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(0, dpx(16), 0, 0);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (connected) goTab(tab);
+                else showConnect();
+            }
+        });
+        add(page, back, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+    }
+
+    private void shareFiles() {
+        java.io.File zip = new java.io.File(getExternalFilesDir(null), "router-ui.zip");
+        if (!zip.exists()) { toast("نزّل الملفات الأول"); return; }
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        i.setType("application/zip");
+        i.putExtra(android.content.Intent.EXTRA_STREAM, FileShareProvider.uriFor(zip));
+        i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(android.content.Intent.createChooser(i, "مشاركة الملفات"));
+    }
+
+    private String gatewayAddress() {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                    getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            return ip4(wm.getDhcpInfo().gateway);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private void webViewProbe(final TextView tv, final String base, final String ip) {
+        final StringBuilder log = new StringBuilder(base);
+        try {
+            final android.webkit.WebView wv = new android.webkit.WebView(this);
+            wv.getSettings().setJavaScriptEnabled(true);
+            wv.getSettings().setDomStorageEnabled(true);
+            wv.setVisibility(View.INVISIBLE);
+            ((ViewGroup) tv.getParent().getParent()).addView(wv, new LinearLayout.LayoutParams(1, 1));
+            wv.setWebViewClient(new android.webkit.WebViewClient() {
+                private void note(String s2) {
+                    log.append(s2);
+                    tv.setText(log.toString());
+                }
+                @Override public void onReceivedSslError(android.webkit.WebView v,
+                        android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+                    note("\n[WebView] شهادة مرفوضة، قبلناها: " + e.getPrimaryError());
+                    h.proceed();
+                }
+                @Override public void onPageFinished(android.webkit.WebView v, String url) {
+                    note("\n[WebView] تم التحميل: " + url + "\nالعنوان: " + v.getTitle());
+                }
+                @Override public void onReceivedError(android.webkit.WebView v, int code,
+                        String desc, String failingUrl) {
+                    note("\n[WebView] خطأ " + code + ": " + desc + " @ " + failingUrl);
+                }
+            });
+            wv.loadUrl("http://" + ip + "/");
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (log.indexOf("تم التحميل") < 0 && log.indexOf("خطأ") < 0) {
+                        log.append("\n[WebView] مفيش رد خلال 15 ثانية");
+                        tv.setText(log.toString());
+                    }
+                }
+            }, 15000);
+        } catch (Throwable t) {
+            log.append("\n[WebView] فشل التشغيل: " + t);
+            tv.setText(log.toString());
+        }
+    }
+
+    private String wifiInfo() {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                    getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            android.net.DhcpInfo d = wm.getDhcpInfo();
+            return "شبكة الموبايل: " + wm.getConnectionInfo().getSSID()
+                    + "\nIP: " + ip4(d.ipAddress)
+                    + "\nGateway: " + ip4(d.gateway)
+                    + "\nDNS: " + ip4(d.dns1);
+        } catch (Throwable t) {
+            return "wifi info: " + t;
+        }
+    }
+
+    private static String ip4(int i) {
+        return (i & 0xFF) + "." + ((i >> 8) & 0xFF) + "." + ((i >> 16) & 0xFF) + "." + ((i >> 24) & 0xFF);
+    }
+
+    /* ------------------------------------------------------------------ data */
+
+    private void loadAll() {
+        try { loadHosts(); } catch (Throwable ignored) { }
+        try { loadBlocked(); } catch (Throwable ignored) { }
+        try { loadWlan(); } catch (Throwable ignored) { }
+        try { loadLimits(); } catch (Throwable ignored) { }
+        loadUsage();
+    }
+
+    private void loadHosts() throws Exception {
+        List<Map<String, String>> raw = router.list("LAN_HOST_ENTRY",
+                "hostName", "IPAddress", "MACAddress", "active", "X_TP_ConnType");
+        List<Host> list = new ArrayList<Host>();
+        for (Map<String, String> r : raw) {
+            Host h = new Host();
+            h.name = val(r, "hostName");
+            if (h.name.isEmpty()) h.name = "جهاز";
+            h.ip = val(r, "IPAddress");
+            h.mac = val(r, "MACAddress");
+            h.stack = val(r, "__stack");
+            h.active = "1".equals(val(r, "active"));
+            try { h.type = val(r, "X_TP_ConnType").isEmpty() ? 1 : Integer.parseInt(val(r, "X_TP_ConnType")); }
+            catch (Exception e) { h.type = 1; }
+            if (h.mac.isEmpty()) continue;
+            list.add(h);
+        }
+        /* which clients are really on Wi-Fi: the association table, when the firmware answers */
+        try {
+            java.util.Set<String> wifiMacs = new java.util.HashSet<String>();
+            for (Map<String, String> r : router.wifiClients()) {
+                String m = val(r, "MACAddress").replace("-", ":").toUpperCase(Locale.US);
+                if (!m.isEmpty()) wifiMacs.add(m);
+            }
+            if (!wifiMacs.isEmpty()) {
+                for (Host h : list) {
+                    h.type = wifiMacs.contains(h.mac.replace("-", ":").toUpperCase(Locale.US)) ? 1 : 0;
+                }
+            }
+        } catch (Throwable ignored) { }
+        hosts.clear();
+        hosts.addAll(list);
+    }
+
+    private void loadBlocked() throws Exception {
+        List<Map<String, String>> rules = router.list("RULE", "ruleName", "internalHostRef", "action", "enable");
+        List<Map<String, String>> ih = router.list("INTERNAL_HOST", "entryName", "mac", "type", "enable");
+        Map<String, Map<String, String>> byName = new HashMap<String, Map<String, String>>();
+        for (Map<String, String> r : ih) byName.put(val(r, "entryName"), r);
+        List<Host> list = new ArrayList<Host>();
+        for (Map<String, String> rule : rules) {
+            if (!"1".equals(val(rule, "action"))) continue;
+            String ref = val(rule, "internalHostRef");
+            Host h = new Host();
+            h.name = ref.isEmpty() ? val(rule, "ruleName") : ref;
+            h.ruleStack = val(rule, "__stack");
+            Map<String, String> src = byName.get(ref);
+            if (src != null) { h.mac = val(src, "mac"); h.hostStack = val(src, "__stack"); }
+            for (Host d : hosts) {
+                if (d.name.equals(ref) || (!h.mac.isEmpty() && d.mac.equalsIgnoreCase(h.mac))) {
+                    h.ip = d.ip;
+                    if (h.mac.isEmpty()) h.mac = d.mac;
+                    break;
+                }
+            }
+            if (h.name.contains("#")) h.name = h.name.substring(0, h.name.indexOf('#'));
+            list.add(h);
+        }
+        blocked.clear();
+        blocked.addAll(list);
+    }
+
+    private void loadWlan() throws Exception {
+        List<Map<String, String>> wl = router.list("LAN_WLAN", "Name", "SSID", "X_TP_PreSharedKey",
+                "SSIDAdvertisementEnabled", "BeaconType", "WPAAuthenticationMode", "WPAEncryptionModes",
+                "IEEE11iAuthenticationMode", "IEEE11iEncryptionModes", "Enable", "X_TP_Band");
+        if (wl.isEmpty()) return;
+        Map<String, String> w = wl.get(0);
+        for (Map<String, String> c : wl) {
+            if (!val(c, "SSID").isEmpty()) { w = c; break; }
+        }
+        wlanStack = val(w, "__stack");
+        ssid = val(w, "SSID");
+        psk = val(w, "X_TP_PreSharedKey");
+        hiddenSsid = "0".equals(val(w, "SSIDAdvertisementEnabled")) ? "1" : "0";
+        if (!val(w, "BeaconType").isEmpty()) beaconType = val(w, "BeaconType");
+        if (!val(w, "WPAAuthenticationMode").isEmpty()) wpaAuth = val(w, "WPAAuthenticationMode");
+        if (!val(w, "WPAEncryptionModes").isEmpty()) wpaEnc = val(w, "WPAEncryptionModes");
+        if (!val(w, "IEEE11iEncryptionModes").isEmpty()) wpaEnc = val(w, "IEEE11iEncryptionModes");
+        wlanLoaded = true;
+    }
+
+    private void loadLimits() throws Exception {
+        List<Map<String, String>> rules = router.list("TC_RULE", "startIP", "endIP", "upMaxBW", "downMaxBW", "enable");
+        limits.clear();
+        for (Map<String, String> r : rules) {
+            String ip = ipFromNum(val(r, "startIP"));
+            int up = Math.round(parseInt(val(r, "upMaxBW")) / 1000f);
+            int down = Math.round(parseInt(val(r, "downMaxBW")) / 1000f);
+            int en = "1".equals(val(r, "enable")) ? 1 : 0;
+            limits.put(ip, new int[]{up, down, en});
+        }
+    }
+
+    private void loadUsage() {
+        if (!trafficProbed) {
+            try {
+                Map<String, String> sc = router.get("STAT_CFG", "0,0,0,0,0,0", "enable", "interval");
+                statEnabled = "1".equals(val(sc, "enable"));
+                int iv = parseInt(val(sc, "interval"));
+                if (iv > 0) statInterval = iv;
+                statRead = true;
+            } catch (Throwable ignored) { }
+            probeCounters();
+            trafficProbed = true;
+        }
+        readDsl();
+        long now = System.currentTimeMillis();
+        if (prevRx >= 0 && rxBytes >= prevRx && now > prevTs && prevTs > 0) {
+            double secs = (now - prevTs) / 1000.0;
+            downMbps = (rxBytes - prevRx) * 8.0 / secs / 1000000.0;
+            upMbps = (txBytes - prevTx) * 8.0 / secs / 1000000.0;
+            history.add(0, (float) downMbps);
+            while (history.size() > 18) history.remove(history.size() - 1);
+            historyUp.add(0, (float) upMbps);
+            while (historyUp.size() > 18) historyUp.remove(historyUp.size() - 1);
+        }
+        prevRx = rxBytes; prevTx = txBytes; prevTs = now;
+        try {
+            Map<String, String> info = router.get("IGD_DEV_INFO", "0,0,0,0,0,0", "upTime", "modelName");
+            long up = parseLong(val(info, "upTime"));
+            if (up > 0) uptimeSec = up;
+            String m = val(info, "modelName");
+            if (!m.isEmpty() && !m.equals("0")) modelName = m;
+        } catch (Throwable ignored) { }
+    }
+
+    /** This firmware is built with INCLUDE_STS_INTF=0: it has no interface traffic counters. */
+    private void probeCounters() {
+        long rx = -1, tx = -1;
+        ifaces.clear();
+        try {
+            List<Map<String, String>> st = router.list("IF_STS_ENTRY");
+            long wanRx = 0, wanTx = 0, allRx = 0, allTx = 0;
+            boolean wanFound = false;
+            for (Map<String, String> r : st) {
+                String name = val(r, "name");
+                if (name.isEmpty()) continue;
+                long a = parseLong(val(r, "bytesRx"));
+                long b = parseLong(val(r, "bytesTx"));
+                ifaces.add(new String[]{name, String.valueOf(a), String.valueOf(b)});
+                allRx += Math.max(0, a);
+                allTx += Math.max(0, b);
+                String ln = name.toLowerCase(Locale.US);
+                if (ln.contains("ppp") || ln.contains("nas") || ln.startsWith("wan") || ln.contains("vlan")) {
+                    wanFound = true;
+                    wanRx += Math.max(0, a);
+                    wanTx += Math.max(0, b);
+                }
+            }
+            if (wanFound) { rx = wanRx; tx = wanTx; }
+            else if (!ifaces.isEmpty()) { rx = allRx; tx = allTx; }
+        } catch (Throwable ignored) { }
+        if (rx <= 0 && tx <= 0) {
+            rx = -1; tx = -1;
+            String[] oids = {"WAN_PPP_CONN_STATS", "STAT_ENTRY", "WAN_IP_CONN_STATS"};
+            for (String oid : oids) {
+                try {
+                    List<Map<String, String>> st = router.list(oid);
+                    long a = 0, b = 0;
+                    for (Map<String, String> r : st) {
+                        a += Math.max(0, parseLong(val(r, "bytesReceived")));
+                        b += Math.max(0, parseLong(val(r, "bytesSent")));
+                    }
+                    if (a > 0 || b > 0) { rx = a; tx = b; break; }
+                } catch (Throwable ignored) { }
+            }
+        }
+        trafficOk = rx >= 0 || tx >= 0;
+        rxBytes = rx;
+        txBytes = tx;
+        prevRx = -1;
+        prevTx = -1;
+        prevTs = 0;
+    }
+
+    private void readDsl() {
+        try {
+            List<Map<String, String>> cfg = router.list("WAN_DSL_INTF_CFG", "status", "modulationType",
+                    "upstreamCurrRate", "downstreamCurrRate", "upstreamMaxRate", "downstreamMaxRate");
+            if (cfg.isEmpty()) { dslOk = false; return; }
+            Map<String, String> c = cfg.get(0);
+            String st = val(c, "status");
+            long dn = parseLong(val(c, "downstreamCurrRate"));
+            long up = parseLong(val(c, "upstreamCurrRate"));
+            if (!st.isEmpty()) dslStatus = st;
+            String md = val(c, "modulationType");
+            if (!md.isEmpty()) dslMod = md;
+            if (dn > 0) dslDown = dn;
+            if (up > 0) dslUp = up;
+            long dnm = parseLong(val(c, "downstreamMaxRate"));
+            long upm = parseLong(val(c, "upstreamMaxRate"));
+            if (dnm > 0) dslDownMax = dnm;
+            if (upm > 0) dslUpMax = upm;
+            dslOk = dslDown > 0 || dslUp > 0;
+        } catch (Throwable ignored) { }
+    }
+
+    /* ------------------------------------------------------------------ devices */
+
+    private void showDevices() {
+        markTab(0);
+        final LinearLayout col = body(true);
+        add(col, header("الأجهزة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout search = hrow();
+        search.setBackground(round(FIELD, 14, this));
+        search.setPadding(dpx(14), 0, dpx(14), 0);
+        final EditText sf = new EditText(this);
+        sf.setHint("بحث");
+        sf.setText(filter);
+        sf.setTextSize(14);
+        sf.setTextColor(TXT);
+        sf.setHintTextColor(MUTED);
+        sf.setBackground(null);
+        sf.setSingleLine(true);
+        sf.setGravity(Gravity.CENTER_VERTICAL);
+        sf.addTextChangedListener(new TextWatcher() {
+            public void afterTextChanged(Editable s) { filter = s.toString(); fillDevices(col); }
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+        });
+        LinearLayout.LayoutParams sfp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        sfp.weight = 1;
+        search.addView(sf, sfp);
+        search.addView(new Icon(this, Icon.SEARCH, MUTED, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
+        add(col, search, MATCH_PARENT, dpx(46), dpx(10));
+        TextView hint = text(this, "اضغط على اسم أي جهاز لتغييره", 11, MUTED, false);
+        hint.setGravity(Gravity.RIGHT);
+        add(col, hint, MATCH_PARENT, WRAP_CONTENT, dpx(4));
+
+        fillDevices(col);
+
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!connected || tab != 0) return;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            loadHosts();
+                            loadLimits();
+                            ui.post(new Runnable() {
+                                @Override public void run() { if (connected && tab == 0) fillDevices(col); }
+                            });
+                        } catch (Throwable ignored) { }
+                    }
+                }).start();
+                ui.postDelayed(this, 8000);
+            }
+        }, 8000);
+    }
+
+    private void fillDevices(LinearLayout col) {
+        while (col.getChildCount() > 2) col.removeViewAt(col.getChildCount() - 1);
+        List<Host> wifi = new ArrayList<Host>();
+        List<Host> wire = new ArrayList<Host>();
+        for (Host h : hosts) {
+            if (!h.active) continue;
+            if (!filter.isEmpty() && !(h.name.toLowerCase().contains(filter.toLowerCase())
+                    || h.ip.contains(filter) || h.mac.toLowerCase().contains(filter.toLowerCase()))) continue;
+            if (h.type == 0) wire.add(h); else wifi.add(h);
+        }
+        add(col, sectionRow("واي فاي", wifi.size() + " واي فاي"), MATCH_PARENT, WRAP_CONTENT);
+        for (Host h : wifi) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(col, sectionRow("سلك", wire.size() + " سلك"), MATCH_PARENT, WRAP_CONTENT);
+        for (Host h : wire) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        if (wifi.isEmpty() && wire.isEmpty()) {
+            TextView t = text(this, "مفيش أجهزة متصلة", 13, MUTED, false);
+            t.setGravity(Gravity.CENTER);
+            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(40));
+        }
+    }
+
+    private LinearLayout deviceRow(final Host h) {
+        LinearLayout card = hrow();
+        card.setBackground(round(CARD, 16, this));
+        card.setPadding(dpx(12), dpx(12), dpx(14), dpx(12));
+
+        /* tapping the row opens the device sheet; speed and block live inside it, not on the row */
+        card.setClickable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDeviceSheet(h); }
+        });
+
+        /* device type: a plain glyph, deliberately not button-shaped */
+        LinearLayout.LayoutParams gip = new LinearLayout.LayoutParams(dpx(18), dpx(18));
+        gip.setMargins(0, 0, dpx(8), 0);
+        card.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6B7488, 18), gip);
+
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setGravity(Gravity.RIGHT);
+        TextView name = text(this, h.name, 15, TXT, true);
+        name.setGravity(Gravity.RIGHT);
+        TextView sub = text(this, h.ip + "  •  " + h.mac.replace(":", "-"), 11.5f, MUTED, false);
+        sub.setPadding(0, dpx(4), 0, 0);
+        /* addresses are one left-to-right run; without this RTL splits the MAC around the IP */
+        sub.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        sub.setTextDirection(View.TEXT_DIRECTION_LTR);
+        txt.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        txt.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        card.addView(txt, tlp);
+        txt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDeviceSheet(h); }
+        });
+
+        TextView chev = text(this, "‹", 22, MUTED, false);
+        chev.setPadding(dpx(8), 0, 0, 0);
+        card.addView(chev, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return card;
+    }
+
+    /* ------------------------------------------------------------------ block */
+
+    private void blockHost(final Host h) {
+        confirm("حظر دائم — " + h.name, "الحظر ده دائم، مش مؤقت: الجهاز هيتقطع عن النت خالص لحد ما تلغيه بنفسك من تاب الحظر. باقي الأجهزة مش هتتأثر.",
+                "احظر دائم", new Runnable() {
+            @Override public void run() { doBlock(h); }
+        });
+    }
+
+    private void doBlock(final Host h) {
+        toast("بحظر " + h.name);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                String entry = (h.name + "#" + h.mac.replace(":", "") + "_bl");
+                if (entry.length() > 31) entry = entry.substring(0, 31);
+                try {
+                    router.add("INTERNAL_HOST", null, "type=1", "entryName=" + entry, "mac=" + h.mac);
+                    router.add("RULE", null, "isParentCtrl=0", "ruleName=" + entry,
+                            "internalHostRef=" + entry, "externalHostRef=", "scheduleRef=",
+                            "action=1", "enable=1");
+                    loadBlocked();
+                    loadHosts();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null) toast("الحظر فشل: " + fe);
+                        else { toast("اتحظر"); goTab(1); }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void showBlock() {
+        markTab(1);
+        LinearLayout col = body(true);
+        add(col, header("الحظر", blocked.size() + " محظورة"), MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout addBtn = hrow();
+        addBtn.setBackground(round(CARD, 16, this));
+        addBtn.setGravity(Gravity.CENTER);
+        addBtn.setPadding(0, dpx(16), 0, dpx(16));
+        add(addBtn, text(this, "إضافة من الأجهزة", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dpx(18), dpx(18));
+        plp.setMargins(dpx(10), 0, 0, 0);
+        addBtn.addView(new Icon(this, Icon.PLUS, ACCENT, 18), plp);
+        addBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goTab(0); }
+        });
+        add(col, addBtn, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        add(col, sectionRow("المحظورين", blocked.size() + " دائم"), MATCH_PARENT, WRAP_CONTENT);
+
+        for (final Host h : blocked) {
+            LinearLayout card = hrow();
+            card.setBackground(round(CARD, 16, this));
+            card.setPadding(dpx(10), dpx(12), dpx(14), dpx(12));
+
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            TextView name = text(this, h.name, 15, TXT, true);
+            name.setGravity(Gravity.RIGHT);
+            TextView sub = text(this, (h.ip.isEmpty() ? "" : h.ip + "  •  ") + h.mac.replace(":", "-"),
+                    11.5f, MUTED, false);
+            sub.setPadding(0, dpx(4), 0, 0);
+            sub.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            sub.setTextDirection(View.TEXT_DIRECTION_LTR);
+            txt.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            txt.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            tlp.weight = 1;
+            card.addView(txt, tlp);
+
+            TextView perm = text(this, "دائم", 11, MUTED, false);
+            perm.setGravity(Gravity.CENTER);
+            perm.setBackground(roundStroke(0x00FFFFFF, 0xFF262C3A, 9, 1, this));
+            perm.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
+            LinearLayout.LayoutParams permp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            permp.setMargins(0, 0, dpx(10), 0);
+            card.addView(perm, permp);
+
+            LinearLayout bn = circleButton(Icon.BAN, MUTED);
+            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dpx(38), dpx(38));
+            p1.setMargins(0, 0, dpx(10), 0);
+            card.addView(bn, p1);
+
+            TextView un = text(this, "إلغاء الحظر", 12.5f, RED, false);
+            un.setGravity(Gravity.CENTER);
+            un.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
+            un.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+            un.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { unblock(h); }
+            });
+            card.addView(un, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        }
+        if (blocked.isEmpty()) {
+            TextView t = text(this, "مفيش أجهزة محظورة", 13, MUTED, false);
+            t.setGravity(Gravity.CENTER);
+            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(40));
+        }
+    }
+
+    private void unblock(final Host h) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                try {
+                    if (!h.ruleStack.isEmpty()) router.del("RULE", h.ruleStack);
+                    if (!h.hostStack.isEmpty()) router.del("INTERNAL_HOST", h.hostStack);
+                    loadBlocked();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null) toast("فشل: " + fe);
+                        else { toast("اتفك الحظر"); showBlock(); }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /* ------------------------------------------------------------------ network */
+
+    private void showNetwork() {
+        markTab(2);
+        LinearLayout col = body(true);
+        add(col, header("الشبكة", null), MATCH_PARENT, WRAP_CONTENT);
+
+        add(col, label("اسم الشبكة"), MATCH_PARENT, WRAP_CONTENT, dpx(18));
+        final EditText ssidF = field(ssid, false);
+        add(col, ssidF, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+        add(col, label("باسورد الشبكة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        final EditText pskF = field(psk, true);
+        pskF.setBackground(null);
+        pskF.setPadding(dpx(4), dpx(13), dpx(4), dpx(13));
+
+        /* password field with an eye toggle inside the same card */
+        LinearLayout pskWrap = new LinearLayout(this);
+        pskWrap.setOrientation(LinearLayout.HORIZONTAL);
+        pskWrap.setGravity(Gravity.CENTER_VERTICAL);
+        pskWrap.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        pskWrap.setBackground(round(FIELD, 14, this));
+        pskWrap.setPadding(dpx(12), 0, dpx(6), 0);
+        LinearLayout.LayoutParams pskLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        pskLp.weight = 1;
+        pskWrap.addView(pskF, pskLp);
+
+        final boolean[] shown = {false};
+        final LinearLayout eyeBtn = new LinearLayout(this);
+        eyeBtn.setGravity(Gravity.CENTER);
+        eyeBtn.setContentDescription("إظهار الباسورد");
+        final Icon eye = new Icon(this, Icon.EYE_OFF, MUTED, 20);
+        eyeBtn.addView(eye, new LinearLayout.LayoutParams(dpx(20), dpx(20)));
+        eyeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                shown[0] = !shown[0];
+                pskF.setInputType(shown[0]
+                        ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                eye.setType(shown[0] ? Icon.EYE : Icon.EYE_OFF);
+                eye.setColor(shown[0] ? ACCENT : MUTED);
+                pskF.setSelection(pskF.getText().length());
+            }
+        });
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(dpx(40), dpx(40));
+        eyeLp.setMargins(dpx(4), dpx(2), 0, dpx(2));
+        pskWrap.addView(eyeBtn, eyeLp);
+        add(col, pskWrap, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+        final boolean[] hidden = {("1".equals(hiddenSsid))};
+        LinearLayout rowT = hrow();
+        rowT.setBackground(round(CARD, 16, this));
+        rowT.setPadding(dpx(14), dpx(14), dpx(14), dpx(14));
+        add(rowT, text(this, "إخفاء الشبكة", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space sp = new Space(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
+        slp.weight = 1;
+        rowT.addView(sp, slp);
+        final Toggle tg = new Toggle(this, hidden[0]);
+        tg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hidden[0] = !hidden[0]; tg.setChecked(hidden[0]); }
+        });
+        rowT.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        add(col, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(18));
+
+        final TextView save = bigButton("حفظ");
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String s = ssidF.getText().toString().trim();
+                final String p = pskF.getText().toString();
+                if (s.isEmpty()) { toast("اسم الشبكة فاضي"); return; }
+                if (p.length() < 8) { toast("الباسورد لازم 8 حروف على الأقل"); return; }
+                /* copy first: the phone can lose the network the moment the router applies this */
+                final String prevClip = readClip();
+                setClip("SSID: " + s + "\nPassword: " + p);
+                save.setText("بحفظ...");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        String err = null;
+                        try {
+                            if (!wlanLoaded) loadWlan();
+                            router.set("LAN_WLAN", wlanStack,
+                                    "SSID=" + s,
+                                    "X_TP_PreSharedKey=" + p,
+                                    "SSIDAdvertisementEnabled=" + (hidden[0] ? "0" : "1"),
+                                    "BeaconType=" + beaconType,
+                                    "WPAAuthenticationMode=" + wpaAuth,
+                                    "IEEE11iAuthenticationMode=" + wpaAuth,
+                                    "WPAEncryptionModes=" + wpaEnc,
+                                    "IEEE11iEncryptionModes=" + wpaEnc);
+                            loadWlan();
+                        } catch (Throwable e) { err = e.getMessage(); }
+                        final String fe = err;
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                save.setText("حفظ");
+                                if (fe == null) {
+                                    showWifiSaved(s, p);
+                                } else {
+                                    /* the write failed: don't leave a password on the clipboard as if it worked */
+                                    setClip(prevClip);
+                                    toast("فشل: " + fe);
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        add(col, save, MATCH_PARENT, dpx(54), dpx(26));
+    }
+
+    private TextView label(String s) {
+        TextView t = text(this, s, 12.5f, MUTED, false);
+        t.setGravity(Gravity.RIGHT);
+        return t;
+    }
+
+    /* ------------------------------------------------------------------ usage */
+
+    private void showUsage() {
+        markTab(3);
+        final LinearLayout col = body(true);
+        renderUsage(col);
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!connected || tab != 3) return;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        loadUsage();
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (connected && tab == 3) { col.removeAllViews(); renderUsage(col); }
+                            }
+                        });
+                    }
+                }).start();
+                ui.postDelayed(this, 6000);
+            }
+        }, 4000);
+    }
+
+    private void renderUsage(LinearLayout col) {
+        add(col, header("الاستهلاك", null), MATCH_PARENT, WRAP_CONTENT);
+
+        if (trafficOk) {
+            LinearLayout cards = hrow();
+            cards.addView(statCard("تحميل", bytes(rxBytes), unit(rxBytes)), new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
+            p.setMargins(dpx(10), 0, 0, 0);
+            cards.addView(statCard("رفع", bytes(txBytes), unit(txBytes)), p);
+            add(col, cards, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
+            LinearLayout sp = new LinearLayout(this);
+            sp.setOrientation(LinearLayout.VERTICAL);
+            sp.setBackground(round(CARD, 18, this));
+            sp.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+            add(sp, text(this, "السرعة الحالية", 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+            LinearLayout vals = hrow();
+            /* label first, then "3.2 Mbps" as one LTR run: reads «رفع 3.2 Mbps», not value-then-label */
+            LinearLayout upv = hrow();
+            TextView ul = text(this, "رفع", 11.5f, MUTED, false);
+            LinearLayout.LayoutParams ullp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            ullp.setMargins(0, 0, dpx(6), 0);
+            upv.addView(ul, ullp);
+            TextView uv = text(this, String.format(Locale.US, "%.1f", upMbps) + " Mbps", 18, TXT, true);
+            uv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            upv.addView(uv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            LinearLayout dnv = hrow();
+            TextView dlab = text(this, "تحميل", 11.5f, MUTED, false);
+            LinearLayout.LayoutParams dllp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+            dllp.setMargins(0, 0, dpx(6), 0);
+            dnv.addView(dlab, dllp);
+            TextView dv = text(this, String.format(Locale.US, "%.1f", downMbps) + " Mbps", 18, TXT, true);
+            dv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            dnv.addView(dv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            vals.addView(upv, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+            vals.addView(dnv, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+            add(sp, vals, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+            LinearLayout legend = hrow();
+            legend.setPadding(0, dpx(10), 0, 0);
+            View sw1 = new View(this);
+            sw1.setBackground(round(ACCENT, 2, this));
+            legend.addView(sw1, new LinearLayout.LayoutParams(dpx(10), dpx(10)));
+            legend.addView(text(this, " تحميل", 11, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            View sw2 = new View(this);
+            sw2.setBackground(round(GREEN, 2, this));
+            LinearLayout.LayoutParams sw2p = new LinearLayout.LayoutParams(dpx(10), dpx(10));
+            sw2p.setMargins(dpx(14), 0, 0, 0);
+            legend.addView(sw2, sw2p);
+            legend.addView(text(this, " رفع", 11, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            Space lgsp = new Space(this);
+            LinearLayout.LayoutParams lgsp2 = new LinearLayout.LayoutParams(0, 1);
+            lgsp2.weight = 1;
+            legend.addView(lgsp, lgsp2);
+            legend.addView(text(this, "آخر ساعة · Mbps", 10.5f, MUTED, false),
+                    new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            add(sp, legend, MATCH_PARENT, WRAP_CONTENT);
+            add(sp, new Bars(this, history, historyUp), MATCH_PARENT, dpx(112), dpx(8));
+            add(col, sp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        } else {
+            LinearLayout nc = new LinearLayout(this);
+            nc.setOrientation(LinearLayout.VERTICAL);
+            nc.setBackground(round(CARD, 18, this));
+            nc.setPadding(dpx(16), dpx(16), dpx(16), dpx(16));
+            TextView t1 = text(this, "الراوتر مش بيوفّر أرقام استهلاك", 15, TXT, true);
+            t1.setGravity(Gravity.RIGHT);
+            nc.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView t2 = text(this, "فيرموير النسخة دي متبني من غير عدادات ترافيك، فمفيش جيجا بايت أتحمّلت أو اترفعت أقدر أقراها. مش بحط أرقام صفر مكانها.", 12.5f, MUTED, false);
+            t2.setGravity(Gravity.RIGHT);
+            t2.setPadding(0, dpx(8), 0, 0);
+            nc.addView(t2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            add(col, nc, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        }
+
+        if (devMode && dslOk) {
+            LinearLayout d = new LinearLayout(this);
+            d.setOrientation(LinearLayout.VERTICAL);
+            d.setBackground(round(CARD, 18, this));
+            d.setPadding(dpx(16), 0, dpx(16), 0);
+            add(d, kvRow("سرعة الخط", dslDown + " / " + dslUp + " kbps"), MATCH_PARENT, WRAP_CONTENT);
+            if (dslDownMax > 0 || dslUpMax > 0) {
+                add(d, divider(), MATCH_PARENT, 1);
+                add(d, kvRow("أقصى سرعة", dslDownMax + " / " + dslUpMax + " kbps"), MATCH_PARENT, WRAP_CONTENT);
+            }
+            if (!dslStatus.isEmpty() || !dslMod.isEmpty()) {
+                add(d, divider(), MATCH_PARENT, 1);
+                add(d, kvRow("حالة الخط", (dslStatus.isEmpty() ? "" : dslStatus) +
+                        (dslMod.isEmpty() ? "" : " · " + dslMod)), MATCH_PARENT, WRAP_CONTENT);
+            }
+            add(col, d, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        }
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setBackground(round(CARD, 18, this));
+        info.setPadding(dpx(16), 0, dpx(16), 0);
+        add(info, kvRow("الجلسة", uptime(uptimeSec)), MATCH_PARENT, WRAP_CONTENT);
+        add(info, divider(), MATCH_PARENT, 1);
+        add(info, kvRow("أجهزة متصلة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
+        add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        if (devMode) {
+        LinearLayout stat = new LinearLayout(this);
+        stat.setOrientation(LinearLayout.VERTICAL);
+        stat.setBackground(round(CARD, 18, this));
+        stat.setPadding(dpx(16), 0, dpx(16), dpx(14));
+        String sv = statRead ? (statEnabled ? "مفعّلة · كل " + statInterval + " ث" : "متوقفة") : "غير معروف";
+        add(stat, kvRow("تسجيل إحصاءات الراوتر", sv), MATCH_PARENT, WRAP_CONTENT);
+        add(stat, divider(), MATCH_PARENT, 1);
+        LinearLayout sbtn = hrow();
+        sbtn.setPadding(0, dpx(14), 0, 0);
+        TextView tg = text(this, statEnabled ? "إيقاف التسجيل" : "تشغيل التسجيل", 12.5f,
+                statEnabled ? RED : ACCENT, false);
+        tg.setGravity(Gravity.CENTER);
+        tg.setBackground(roundStroke(0x00FFFFFF, statEnabled ? 0xFF5A2A32 : 0xFF23405C, 10, 1, this));
+        tg.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+        tg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setStat(!statEnabled); }
+        });
+        sbtn.addView(tg, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        Space sp2 = new Space(this);
+        LinearLayout.LayoutParams s2p = new LinearLayout.LayoutParams(0, 1);
+        s2p.weight = 1;
+        sbtn.addView(sp2, s2p);
+        TextView rs = text(this, "تصفير العدادات", 12.5f, MUTED, false);
+        rs.setGravity(Gravity.CENTER);
+        rs.setBackground(roundStroke(0x00FFFFFF, 0xFF1A1F2B, 10, 1, this));
+        rs.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+        rs.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { resetStat(); }
+        });
+        sbtn.addView(rs, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        add(stat, sbtn, MATCH_PARENT, WRAP_CONTENT);
+        add(col, stat, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        }
+    }
+
+    private void setStat(final boolean on) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                try {
+                    router.set("STAT_CFG", "0,0,0,0,0,0", on ? "Enable=1" : "Enable=0");
+                    statEnabled = on;
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null) toast("فشل: " + fe);
+                        else toast(on ? "التسجيل اتشغّل" : "التسجيل اتوقف");
+                        goTab(3);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void resetStat() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                try {
+                    router.set("STAT_CFG", "0,0,0,0,0,0", "action=1");
+                    prevRx = -1; prevTx = -1; prevTs = 0;
+                    rxBytes = 0; txBytes = 0; upMbps = 0; downMbps = 0;
+                    history.clear();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null) toast("فشل: " + fe);
+                        else toast("العدادات اتصفرت");
+                        goTab(3);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private LinearLayout statCard(String label, String value, String unitText) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(CARD, 18, this));
+        c.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+        LinearLayout top = hrow();
+        add(top, text(this, label, 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space s = new Space(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
+        sp.weight = 1;
+        top.addView(s, sp);
+        top.addView(new Icon(this, Icon.CHART, ACCENT, 14), new LinearLayout.LayoutParams(dpx(14), dpx(14)));
+        add(c, top, MATCH_PARENT, WRAP_CONTENT);
+        /* value and unit in one LTR run, so RTL layout cannot put the unit first ("GB 128.4") */
+        TextView v = text(this, unitText.isEmpty() ? value : value + " " + unitText, 24, TXT, true);
+        v.setGravity(Gravity.RIGHT);
+        v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        add(c, v, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        return c;
+    }
+
+    private LinearLayout kvRow(String label, String value) {
+        LinearLayout r = hrow();
+        r.setPadding(0, dpx(16), 0, dpx(16));
+        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space s = new Space(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
+        sp.weight = 1;
+        r.addView(s, sp);
+        add(r, text(this, value, 14, TXT, true), WRAP_CONTENT, WRAP_CONTENT);
+        return r;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF1A1F2B);
+        return v;
+    }
+
+    private int activeCount() {
+        int n = 0;
+        for (Host h : hosts) if (h.active) n++;
+        return n;
+    }
+
+    /* ------------------------------------------------------------------ settings */
+
+    private void showSettings() {
+        markTab(4);
+        LinearLayout col = body(true);
+        add(col, header("الإعدادات", null), MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout card = cardBox();
+        if (devMode) {
+            add(card, infoRow("عنوان الراوتر", router.host, 0), MATCH_PARENT, WRAP_CONTENT);
+            add(card, divider(), MATCH_PARENT, 1);
+            add(card, infoRow("الموديل", modelName, 0), MATCH_PARENT, WRAP_CONTENT);
+            add(card, divider(), MATCH_PARENT, 1);
+        }
+        add(card, infoRow("الحالة", connected ? "متصل" : "غير متصل", connected ? GREEN : RED), MATCH_PARENT, WRAP_CONTENT);
+        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
+        LinearLayout toolsCard = cardBox();
+        LinearLayout rbRow = actionRow("إعادة تشغيل الراوتر", "دقيقة وتقف النت", "إعادة التشغيل", true,
+                new Runnable() {
+            @Override public void run() { rebootRouter(); }
+        });
+        add(toolsCard, rbRow, MATCH_PARENT, WRAP_CONTENT);
+        add(toolsCard, divider(), MATCH_PARENT, 1);
+        LinearLayout latRow = infoRow("سرعة الاستجابة", "افحص سرعة الاستجابة من الموبايل", ACCENT);
+        latRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showNetDiag(); }
+        });
+        add(toolsCard, latRow, MATCH_PARENT, WRAP_CONTENT);
+        if (devMode) {
+            add(toolsCard, divider(), MATCH_PARENT, 1);
+            LinearLayout ndRow = infoRow("تشخيص الشبكة", "فحص الراوتر ومخرجاته", ACCENT);
+            ndRow.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showNetDiag(); }
+            });
+            add(toolsCard, ndRow, MATCH_PARENT, WRAP_CONTENT);
+            add(toolsCard, divider(), MATCH_PARENT, 1);
+            LinearLayout lgRow = infoRow("سجل النظام", "افتح", ACCENT);
+            lgRow.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showLog(); }
+            });
+            add(toolsCard, lgRow, MATCH_PARENT, WRAP_CONTENT);
+        }
+        add(col, toolsCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        if (devMode) {
+        LinearLayout diagCard = cardBox();
+        LinearLayout dRow = infoRow("تشخيص", "افتح", ACCENT);
+        dRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showDiag(router.host, null); }
+        });
+        add(diagCard, dRow, MATCH_PARENT, WRAP_CONTENT);
+        add(diagCard, divider(), MATCH_PARENT, 1);
+        LinearLayout fRow = infoRow("تنزيل ملفات الراوتر", "html + js + css", ACCENT);
+        fRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { downloadUi(); }
+        });
+        add(diagCard, fRow, MATCH_PARENT, WRAP_CONTENT);
+        add(diagCard, divider(), MATCH_PARENT, 1);
+        LinearLayout zRow = infoRow("مشاركة الملفات", "zip", ACCENT);
+        zRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { shareFiles(); }
+        });
+        add(diagCard, zRow, MATCH_PARENT, WRAP_CONTENT);
+        add(diagCard, divider(), MATCH_PARENT, 1);
+        LinearLayout sRow = infoRow("مشاركة النتيجة", "ابعت النص كامل", ACCENT);
+        sRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { shareResult(); }
+        });
+        add(diagCard, sRow, MATCH_PARENT, WRAP_CONTENT);
+        add(col, diagCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+        }
+
+        /* the developer switch itself: one switch, technical items appear inline where they belong */
+        LinearLayout devCard = cardBox();
+        LinearLayout devRow = hrow();
+        devRow.setPadding(0, dpx(14), 0, dpx(14));
+        LinearLayout devTxt = new LinearLayout(this);
+        devTxt.setOrientation(LinearLayout.VERTICAL);
+        devTxt.addView(text(this, "وضع مطور", 14, TXT, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        TextView devSub = text(this, devMode ? "المعلومات التقنية ظاهرة" : "المعلومات التقنية مخفية", 11, MUTED, false);
+        devSub.setPadding(0, dpx(4), 0, 0);
+        devTxt.addView(devSub, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams devTxtLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        devTxtLp.weight = 1;
+        devRow.addView(devTxt, devTxtLp);
+        final Toggle devTg = new Toggle(this, devMode);
+        devTg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                devMode = !devMode;
+                prefs.edit().putBoolean("dev", devMode).apply();
+                devTg.setChecked(devMode);
+                showSettings();
+            }
+        });
+        devRow.addView(devTg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        add(devCard, devRow, MATCH_PARENT, WRAP_CONTENT);
+        add(col, devCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        add(col, label("الباسورد المحفوظ"), MATCH_PARENT, WRAP_CONTENT, dpx(18));
+
+        LinearLayout pw = hrow();
+        pw.setBackground(round(FIELD, 14, this));
+        pw.setPadding(dpx(14), dpx(6), dpx(14), dpx(6));
+        EditText pf = field(prefs.getString("pwd", ""), true);
+        pf.setBackground(null);
+        pf.setFocusable(false);
+        pf.setPadding(0, dpx(10), 0, dpx(10));
+        LinearLayout.LayoutParams pflp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        pflp.weight = 1;
+        pw.addView(pf, pflp);
+        pw.addView(new Icon(this, Icon.LOCK, MUTED, 16), new LinearLayout.LayoutParams(dpx(16), dpx(16)));
+        add(col, pw, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+        LinearLayout out = actionRow("خروج من الراوتر", "تقفل الجلسة على الموبايل بس", "خروج", false,
+                new Runnable() {
+            @Override public void run() {
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        router.logout();
+                        ui.post(new Runnable() {
+                            @Override public void run() { connected = false; showConnect(); }
+                        });
+                    }
+                }).start();
+            }
+        });
+        add(col, out, MATCH_PARENT, WRAP_CONTENT, dpx(18));
+    }
+
+    /* ------------------------------------------------------------------ confirm */
+
+    private void confirm(String title, String msg, String okText, final Runnable onOk) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(0xFF171B26, 22, this));
+        box.setPadding(dpx(20), dpx(20), dpx(20), dpx(16));
+        TextView t = text(this, title, 16, TXT, true);
+        t.setGravity(Gravity.RIGHT);
+        box.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView m = text(this, msg, 13, MUTED, false);
+        m.setGravity(Gravity.RIGHT);
+        m.setPadding(0, dpx(10), 0, 0);
+        box.addView(m, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        LinearLayout row = hrow();
+        row.setPadding(0, dpx(18), 0, 0);
+        TextView ok = text(this, okText, 14, 0xFFFFFFFF, true);
+        ok.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+        g.setCornerRadius(dpx(14));
+        ok.setBackground(g);
+        ok.setPadding(0, dpx(13), 0, dpx(13));
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                if (onOk != null) onOk.run();
+            }
+        });
+        LinearLayout.LayoutParams okp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        okp.weight = 1;
+        row.addView(ok, okp);
+
+        TextView no = text(this, "إلغاء", 14, MUTED, true);
+        no.setGravity(Gravity.CENTER);
+        no.setBackground(roundStroke(0x00FFFFFF, 0xFF262C3A, 14, 1, this));
+        no.setPadding(0, dpx(13), 0, dpx(13));
+        no.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        LinearLayout.LayoutParams nop = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        nop.weight = 1;
+        nop.setMargins(dpx(10), 0, 0, 0);
+        row.addView(no, nop);
+        box.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        bp.gravity = Gravity.CENTER;
+        bp.setMargins(dpx(24), 0, dpx(24), 0);
+        overlay.addView(box, bp);
+    }
+
+    /* ------------------------------------------------------------------ reboot */
+
+    private void rebootRouter() {
+        confirm("إعادة تشغيل الراوتر", "الراوتر هيقفل دقيقة ويرجع. النت هيفصل عن كل الأجهزة لحد ما يرجع.",
+                "إعادة التشغيل", new Runnable() {
+            @Override public void run() { doReboot(); }
+        });
+    }
+
+    private void doReboot() {
+        final LinearLayout page = body(false);
+        add(page, header("إعادة التشغيل", null), MATCH_PARENT, WRAP_CONTENT);
+        final TextView st = text(this, "ببعت أمر إعادة التشغيل…", 14, TXT, false);
+        st.setGravity(Gravity.RIGHT);
+        add(page, st, MATCH_PARENT, WRAP_CONTENT, dpx(20));
+        final TextView sub = text(this, "متفصلش الواي فاي، هحاول أرجع لوحدي أول ما الراوتر يقوم.", 12, MUTED, false);
+        sub.setGravity(Gravity.RIGHT);
+        add(page, sub, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        final String ip = router.host;
+        final String user = prefs.getString("user", "admin");
+        final String pwd = prefs.getString("pwd", "");
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                try {
+                    router.reboot();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null) {
+                            st.setText("الراوتر رفض الأمر: " + fe);
+                            sub.setText("مفيش تغيير حصل. جرّب تاني بعد شوية.");
+                            return;
+                        }
+                        st.setText("الراوتر بيعيد التشغيل…");
+                        waitForRouter(st, sub, ip, user, pwd);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void waitForRouter(final TextView st, final TextView sub, final String ip,
+                               final String user, final String pwd) {
+        final int[] tries = {0};
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (tab < 0) return;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        tries[0]++;
+                        boolean up = false;
+                        try {
+                            String page = router.fetch("/");
+                            up = page != null && !page.trim().isEmpty();
+                        } catch (Throwable ignored) { }
+                        final boolean ready = up;
+                        final int n = tries[0];
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (ready) {
+                                    st.setText("الراوتر قام. بدخل تاني…");
+                                    reloginAfterReboot(st, sub, ip, user, pwd);
+                                    return;
+                                }
+                                sub.setText("لسه بستنى… (" + n * 5 + " ثانية)");
+                                if (n >= 36) {
+                                    st.setText("الراوتر مرجعش في 3 دقايق");
+                                    sub.setText("ممكن يكون لسه بيقوم. اقفل التطبيق وافتحه بعد شوية.");
+                                    return;
+                                }
+                                ui.postDelayed(this, 5000);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        }, 8000);
+    }
+
+    private void reloginAfterReboot(final TextView st, final TextView sub, final String ip,
+                                    final String user, final String pwd) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                RouterClient.bindToWifi(MainActivity.this);
+                final boolean ok = router.login(ip, user, pwd);
+                final String err = router.getLastError();
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (ok) {
+                            connected = true;
+                            setNavVisible(true);
+                            toast("رجع تاني");
+                            loadAll();
+                            goTab(0);
+                        } else {
+                            st.setText("الراوتر قام بس الدخول فشل");
+                            sub.setText((err == null || err.isEmpty() ? "مش قادر أدخل" : err)
+                                    + " — ادخل من شاشة الاتصال بالباسورد.");
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /* ------------------------------------------------------------------ log */
+
+    private void showLog() {
+        markTab(4);
+        final LinearLayout page = body(false);
+        add(page, header("سجل النظام", null), MATCH_PARENT, WRAP_CONTENT);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final TextView note = text(this, "بجيب السجل…", 12.5f, MUTED, false);
+        note.setGravity(Gravity.RIGHT);
+        add(page, note, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH_PARENT, 0);
+        slp.weight = 1;
+        page.addView(sv, slp);
+
+        final String[] raw = {""};
+        LinearLayout btns = hrow();
+        TextView ref = text(this, "تحديث", 14, TXT, true);
+        ref.setGravity(Gravity.CENTER);
+        ref.setBackground(round(CARD, 14, this));
+        ref.setPadding(0, dpx(14), 0, dpx(14));
+        LinearLayout.LayoutParams r1 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        r1.weight = 1;
+        btns.addView(ref, r1);
+
+        TextView dl = text(this, "تنزيل", 14, ACCENT, true);
+        dl.setGravity(Gravity.CENTER);
+        dl.setBackground(round(CARD, 14, this));
+        dl.setPadding(0, dpx(14), 0, dpx(14));
+        dl.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveLog(raw[0]); }
+        });
+        LinearLayout.LayoutParams r2 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        r2.weight = 1;
+        r2.setMargins(dpx(10), 0, 0, 0);
+        btns.addView(dl, r2);
+
+        TextView back = text(this, "رجوع", 14, MUTED, true);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(round(CARD, 14, this));
+        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (connected) goTab(tab); else showConnect(); }
+        });
+        LinearLayout.LayoutParams r3 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        r3.weight = 1;
+        r3.setMargins(dpx(10), 0, 0, 0);
+        btns.addView(back, r3);
+        add(page, btns, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        ref.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { loadLog(list, note, raw); }
+        });
+        loadLog(list, note, raw);
+    }
+
+    private void loadLog(final LinearLayout list, final TextView note, final String[] raw) {
+        note.setText("بجيب السجل…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String text = null;
+                String err = null;
+                try {
+                    text = router.systemLog();
+                } catch (Throwable e) { err = e.getMessage(); }
+                final String ft = text;
+                final String fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        list.removeAllViews();
+                        if (fe != null) {
+                            note.setText("مقدرتش أقرا السجل: " + fe);
+                            return;
+                        }
+                        raw[0] = ft == null ? "" : ft;
+                        List<String> lines = new ArrayList<String>();
+                        for (String l : raw[0].split("\\n")) {
+                            String t = l.replace("\r", "").trim();
+                            if (!t.isEmpty()) lines.add(t);
+                        }
+                        note.setText(lines.isEmpty() ? "السجل فاضي" : lines.size() + " سطر · الأحدث فوق");
+                        int shown = 0;
+                        for (int i = lines.size() - 1; i >= 0 && shown < 200; i--, shown++) {
+                            String line = lines.get(i);
+                            String time = "";
+                            String body = line;
+                            if (line.length() > 19 && line.charAt(4) == '-' && line.charAt(13) == ':') {
+                                time = line.substring(0, 19);
+                                body = line.substring(19).trim();
+                            }
+                            LinearLayout row = new LinearLayout(MainActivity.this);
+                            row.setOrientation(LinearLayout.VERTICAL);
+                            row.setBackground(round(CARD, 12, MainActivity.this));
+                            row.setPadding(dpx(12), dpx(10), dpx(12), dpx(10));
+                            if (!time.isEmpty()) {
+                                TextView tt = text(MainActivity.this, time, 10.5f, MUTED, false);
+                                tt.setGravity(Gravity.RIGHT);
+                                row.addView(tt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                            }
+                            TextView bt = text(MainActivity.this, body, 12.5f, TXT, false);
+                            bt.setGravity(Gravity.RIGHT);
+                            bt.setPadding(0, time.isEmpty() ? 0 : dpx(4), 0, 0);
+                            row.addView(bt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                            add(list, row, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void saveLog(String text) {
+        try {
+            java.io.File f = new java.io.File(getExternalFilesDir(null), "system-log.txt");
+            java.io.FileWriter w = new java.io.FileWriter(f, false);
+            w.write(text == null ? "" : text);
+            w.close();
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(android.content.Intent.EXTRA_STREAM, FileShareProvider.uriFor(f));
+            i.putExtra(android.content.Intent.EXTRA_SUBJECT, "Contour system log");
+            i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(i, "تنزيل السجل"));
+        } catch (Throwable e) {
+            toast("فشل التنزيل: " + e.getMessage());
+        }
+    }
+
+    /* ------------------------------------------------------------------ rename */
+
+    private LinearLayout detRow(String label, String value) {
+        LinearLayout r = hrow();
+        r.setPadding(0, dpx(12), 0, dpx(12));
+        add(r, text(this, label, 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space s = new Space(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
+        sp.weight = 1;
+        r.addView(s, sp);
+        TextView v = text(this, value, 13.5f, TXT, true);
+        v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        r.addView(v, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return r;
+    }
+
+    private void openDeviceSheet(final Host h) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackground(round(0xFF171B26, 22, this));
+        sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(16));
+
+        LinearLayout top = hrow();
+        TextView t = text(this, h.name, 17, TXT, true);
+        t.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        top.addView(t, tlp);
+        LinearLayout close = circleButton(Icon.CLOSE, MUTED);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        top.addView(close, new LinearLayout.LayoutParams(dpx(32), dpx(32)));
+        sheet.addView(top, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(0, dpx(8), 0, 0);
+        info.addView(detRow("IP", h.ip), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        info.addView(divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        info.addView(detRow("الماك", h.mac.replace(":", "-")), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        info.addView(divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        info.addView(detRow("النوع", h.type == 0 ? "سلك" : "واي فاي"), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        info.addView(divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        info.addView(detRow("الحالة", h.active ? "متصل" : "غير متصل"), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        int[] lim = limits.get(h.ip);
+        if (lim != null && lim[2] == 1) {
+            info.addView(divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+            info.addView(detRow("حد السرعة", lim[1] + " تحميل · " + lim[0] + " رفع Mbps"),
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        sheet.addView(info, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        TextView nl = label("اسم الجهاز");
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        nlp.setMargins(0, dpx(14), 0, dpx(8));
+        sheet.addView(nl, nlp);
+        final EditText nameF = field(h.name, false);
+        sheet.addView(nameF, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        LinearLayout acts = hrow();
+        TextView spd = text(this, "تحديد السرعة", 13, ACCENT, true);
+        spd.setGravity(Gravity.CENTER);
+        spd.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, this));
+        spd.setPadding(0, dpx(12), 0, dpx(12));
+        spd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); openSpeedSheet(h); }
+        });
+        LinearLayout.LayoutParams spp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        spp.weight = 1;
+        acts.addView(spd, spp);
+
+        TextView blk = text(this, "حظر دائم", 13, RED, true);
+        blk.setGravity(Gravity.CENTER);
+        blk.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, this));
+        blk.setPadding(0, dpx(12), 0, dpx(12));
+        blk.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); blockHost(h); }
+        });
+        LinearLayout.LayoutParams blkp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        blkp.weight = 1;
+        blkp.setMargins(dpx(10), 0, 0, 0);
+        acts.addView(blk, blkp);
+        LinearLayout.LayoutParams actsLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        actsLp.setMargins(0, dpx(12), 0, 0);
+        sheet.addView(acts, actsLp);
+
+
+        TextView save = text(this, "حفظ الاسم", 14, 0xFFFFFFFF, true);
+        save.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+        g.setCornerRadius(dpx(14));
+        save.setBackground(g);
+        save.setPadding(0, dpx(13), 0, dpx(13));
+        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        sp2.setMargins(0, dpx(12), 0, 0);
+        sheet.addView(save, sp2);
+
+        TextView cancel = text(this, "إلغاء", 13, MUTED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpx(14), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        sheet.addView(cancel, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String n = nameF.getText().toString().trim();
+                if (n.isEmpty()) { toast("الاسم فاضي"); return; }
+                overlay.setVisibility(View.GONE);
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        String err = null;
+                        try {
+                            router.renameHost(h.stack, n, h.mac);
+                            loadHosts();
+                        } catch (Throwable e) { err = e.getMessage(); }
+                        final String fe = err;
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (fe != null) toast("فشل التغيير: " + fe);
+                                else toast("الاسم اتغير");
+                                if (connected) goTab(0);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        bp.gravity = Gravity.CENTER;
+        bp.setMargins(dpx(16), 0, dpx(16), 0);
+        overlay.addView(sc, bp);
+    }
+
+    /* ------------------------------------------------------------------ wifi saved card */
+
+    private void setClip(String text) {
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("contour", text));
+    }
+
+    private String readClip() {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence c = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                return c == null ? "" : c.toString();
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    private void showWifiSaved(String newSsid, String newPsk) {
+        LinearLayout page = body(false);
+        add(page, header("بيانات الشبكة الجديدة", null), MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout warn = new LinearLayout(this);
+        warn.setOrientation(LinearLayout.VERTICAL);
+        warn.setBackground(roundStroke(0xFF171B26, 0xFF5A4A2A, 16, 1, this));
+        warn.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+        TextView w1 = text(this, "الموبايل هيفصل عن الواي فاي دلوقتي", 14, 0xFFE8C56A, true);
+        w1.setGravity(Gravity.RIGHT);
+        warn.addView(w1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView w2 = text(this, "الاسم والباسورد الجداد اتحفظوا واتنسخوا على الكليبورد. صل الموبايل بالشبكة الجديدة بالباسورد اللي تحت.", 12.5f, MUTED, false);
+        w2.setGravity(Gravity.RIGHT);
+        w2.setPadding(0, dpx(8), 0, 0);
+        warn.addView(w2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        add(page, warn, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
+        add(page, valueCard("اسم الشبكة", newSsid), MATCH_PARENT, WRAP_CONTENT, dpx(12));
+        add(page, valueCard("الباسورد", newPsk), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        TextView open = bigButton("افتح إعدادات الواي فاي");
+        open.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+                } catch (Throwable e) { toast("مقدرتش أفتح الإعدادات"); }
+            }
+        });
+        add(page, open, MATCH_PARENT, dpx(52), dpx(22));
+
+        TextView back = text(this, "رجوع", 14, MUTED, true);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(round(CARD, 14, this));
+        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goTab(2); }
+        });
+        add(page, back, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+    }
+
+    private LinearLayout valueCard(final String label, final String value) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(CARD, 16, this));
+        card.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+        TextView l = text(this, label, 11.5f, MUTED, false);
+        l.setGravity(Gravity.RIGHT);
+        card.addView(l, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout row = hrow();
+        row.setPadding(0, dpx(8), 0, 0);
+        TextView v = text(this, value, 16, TXT, true);
+        v.setGravity(Gravity.RIGHT);
+        v.setTextIsSelectable(true);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        vlp.weight = 1;
+        row.addView(v, vlp);
+        TextView cp = text(this, "نسخ", 12.5f, ACCENT, false);
+        cp.setGravity(Gravity.CENTER);
+        cp.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 10, 1, this));
+        cp.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
+        cp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                setClip(value);
+                toast("اتنسخ");
+            }
+        });
+        row.addView(cp, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        card.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        return card;
+    }
+
+    /** A settings row whose action is a real button on its own; the row itself does nothing. */
+    private LinearLayout actionRow(String title, String sub, String btnText, final boolean filled, final Runnable onTap) {
+        LinearLayout row = hrow();
+        row.setBackground(round(CARD, 16, this));
+        row.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(this, title, 15, TXT, false);
+        t.setGravity(Gravity.RIGHT);
+        txt.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        if (sub != null && !sub.isEmpty()) {
+            TextView sb = text(this, sub, 11.5f, MUTED, false);
+            sb.setGravity(Gravity.RIGHT);
+            sb.setPadding(0, dpx(4), 0, 0);
+            txt.addView(sb, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        row.addView(txt, tlp);
+
+        TextView btn = text(this, btnText, 13, filled ? 0xFFFFFFFF : RED, true);
+        btn.setGravity(Gravity.CENTER);
+        if (filled) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{0xFFE0505F, 0xFFC43548});
+            g.setCornerRadius(dpx(12));
+            btn.setBackground(g);
+        } else {
+            btn.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, this));
+        }
+        btn.setPadding(dpx(16), dpx(11), dpx(16), dpx(11));
+        btn.setContentDescription(title);
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onTap.run(); }
+        });
+        row.addView(btn, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        return row;
+    }
+
+    /* ------------------------------------------------------------------ network diagnostics */
+
+    private void showNetDiag() {
+        markTab(2);
+        final LinearLayout page = body(true);
+        add(page, header("تشخيص الشبكة", null), MATCH_PARENT, WRAP_CONTENT);
+
+        /* ---- phone-side ping ---- */
+        LinearLayout pingCard = new LinearLayout(this);
+        pingCard.setOrientation(LinearLayout.VERTICAL);
+        pingCard.setBackground(round(CARD, 18, this));
+        pingCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+
+        TextView pt = text(this, "سرعة الاستجابة من الموبايل", 15, TXT, true);
+        pt.setGravity(Gravity.RIGHT);
+        pingCard.addView(pt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView pn = text(this, devMode
+                ? "الفحص ده بيتم من الموبايل نفسه، مش من الراوتر. فحص الراوتر موجود تحت في نفس الشاشة."
+                : "الفحص ده بيتم من الموبايل نفسه، مش من الراوتر.", 11.5f, MUTED, false);
+        pn.setGravity(Gravity.RIGHT);
+        pn.setPadding(0, dpx(6), 0, 0);
+        pingCard.addView(pn, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        final EditText hostF = field("8.8.8.8", false);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        hlp.setMargins(0, dpx(12), 0, 0);
+        pingCard.addView(hostF, hlp);
+
+        final int[] count = {4};
+        LinearLayout cRow = hrow();
+        cRow.setPadding(0, dpx(10), 0, 0);
+        add(cRow, text(this, "عدد المحاولات", 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space cs = new Space(this);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(0, 1);
+        cslp.weight = 1;
+        cRow.addView(cs, cslp);
+        final TextView cv = text(this, "4", 14, TXT, true);
+        cv.setPadding(dpx(10), 0, dpx(10), 0);
+        cRow.addView(cv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout minus = circleButton(Icon.MINUS, MUTED);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { count[0] = Math.max(1, count[0] - 1); cv.setText(String.valueOf(count[0])); }
+        });
+        cRow.addView(minus, new LinearLayout.LayoutParams(dpx(32), dpx(32)));
+        LinearLayout plus = circleButton(Icon.PLUS, MUTED);
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { count[0] = Math.min(20, count[0] + 1); cv.setText(String.valueOf(count[0])); }
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dpx(32), dpx(32));
+        plp.setMargins(dpx(8), 0, 0, 0);
+        cRow.addView(plus, plp);
+        pingCard.addView(cRow, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        final LinearLayout pingOut = new LinearLayout(this);
+        pingOut.setOrientation(LinearLayout.VERTICAL);
+        final TextView pingSum = text(this, "", 13, TXT, true);
+        pingSum.setGravity(Gravity.RIGHT);
+
+        TextView go = text(this, "ابدأ الفحص", 14, 0xFFFFFFFF, true);
+        go.setGravity(Gravity.CENTER);
+        GradientDrawable gg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+        gg.setCornerRadius(dpx(14));
+        go.setBackground(gg);
+        go.setPadding(0, dpx(13), 0, dpx(13));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        glp.setMargins(0, dpx(12), 0, 0);
+        pingCard.addView(go, glp);
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        sumLp.setMargins(0, dpx(12), 0, 0);
+        pingCard.addView(pingSum, sumLp);
+        pingCard.addView(pingOut, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        add(page, pingCard, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String h = hostF.getText().toString().trim();
+                if (h.isEmpty()) { toast("اكتب عنوان أو IP"); return; }
+                runPing(h, count[0], pingOut, pingSum);
+            }
+        });
+
+        /* ---- router-side self test (developer mode only) ---- */
+        if (devMode) {
+        LinearLayout routerCard = new LinearLayout(this);
+        routerCard.setOrientation(LinearLayout.VERTICAL);
+        routerCard.setBackground(round(CARD, 18, this));
+        routerCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+        TextView rt = text(this, "فحص من الراوتر", 15, TXT, true);
+        rt.setGravity(Gravity.RIGHT);
+        routerCard.addView(rt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView rn = text(this, "بيفحص خط DSL واتصال الراوتر بالإنترنت من داخل الراوتر نفسه.",
+                11.5f, MUTED, false);
+        rn.setGravity(Gravity.RIGHT);
+        rn.setPadding(0, dpx(6), 0, 0);
+        routerCard.addView(rn, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        listLp.setMargins(0, dpx(12), 0, 0);
+        routerCard.addView(list, listLp);
+
+        TextView run = text(this, "ابدأ فحص الراوتر", 14, ACCENT, true);
+        run.setGravity(Gravity.CENTER);
+        run.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 14, 1, this));
+        run.setPadding(0, dpx(13), 0, dpx(13));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        rlp.setMargins(0, dpx(12), 0, 0);
+        routerCard.addView(run, rlp);
+        add(page, routerCard, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        run.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { runNetDiag(list); }
+        });
+        }
+    }
+
+    private void runPing(final String host, final int count, final LinearLayout out, final TextView summary) {
+        out.removeAllViews();
+        summary.setText("ببعت " + count + " محاولة لـ " + host + "…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<String[]> replies = new ArrayList<String[]>();
+                String err = null;
+                int sent = 0, got = 0, loss = -1;
+                String mn = "", av = "", mx = "";
+                try {
+                    Process p = null;
+                    String[] cands = {"/system/bin/ping", "/system/xbin/ping", "ping"};
+                    for (String c : cands) {
+                        try {
+                            p = new ProcessBuilder(c, "-c", String.valueOf(count), "-W", "2", host)
+                                    .redirectErrorStream(true).start();
+                            break;
+                        } catch (Throwable ignored) { }
+                    }
+                    if (p == null) throw new Exception("مفيش أداة ping على الموبايل");
+                    java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(p.getInputStream()));
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        String t = line.trim();
+                        if (t.isEmpty()) continue;
+                        if (t.contains("bytes from") || t.contains("icmp_req") || t.contains("icmp_seq")) {
+                            String seq = "";
+                            Matcher ms = Pattern.compile("(?:icmp_seq|icmp_req)=(\\d+)").matcher(t);
+                            if (ms.find()) seq = ms.group(1);
+                            String time = "";
+                            Matcher mt = Pattern.compile("time[=<]([0-9.]+)\\s*ms").matcher(t);
+                            if (mt.find()) time = mt.group(1);
+                            String from = "";
+                            Matcher mf = Pattern.compile("from\\s+([^\\s:]+)").matcher(t);
+                            if (mf.find()) from = mf.group(1);
+                            replies.add(new String[]{seq, from, time});
+                        }
+                        Matcher m1 = Pattern.compile("(\\d+)\\s+packets transmitted,\\s+(\\d+)\\s+received").matcher(t);
+                        if (m1.find()) { sent = Integer.parseInt(m1.group(1)); got = Integer.parseInt(m1.group(2)); }
+                        Matcher m2 = Pattern.compile("(\\d+)%\\s*packet loss").matcher(t);
+                        if (m2.find()) loss = Integer.parseInt(m2.group(1));
+                        Matcher m3 = Pattern.compile("=\\s*([0-9.]+)/([0-9.]+)/([0-9.]+)").matcher(t);
+                        if (m3.find()) { mn = m3.group(1); av = m3.group(2); mx = m3.group(3); }
+                        if (t.startsWith("ping:") || t.contains("unknown host") || t.contains("Name or service")) err = t;
+                    }
+                    p.waitFor();
+                } catch (Throwable e) {
+                    err = e.getMessage();
+                }
+                final String fe = err;
+                final int fs = sent, fg = got, fl = loss;
+                final String fmn = mn, fav = av, fmx = mx;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        out.removeAllViews();
+                        if (fe != null && replies.isEmpty() && fs == 0) {
+                            summary.setTextColor(RED);
+                            if (fe.contains("unknown host") || fe.contains("Name or service") || fe.contains("مفيش أداة")) {
+                                summary.setText("مش قادر أبدأ الفحص: " + fe);
+                            } else {
+                                summary.setText("مش قادر أقيس سرعة الاستجابة: " + fe);
+                            }
+                            return;
+                        }
+                        if (fs > 0) {
+                            String s = "اتبعت " + fs + " · وصل " + fg;
+                            if (fl >= 0) s += " · ضاع " + fl + "%";
+                            if (!fav.isEmpty()) s += " · أقل/متوسط/أكبر " + fmn + "/" + fav + "/" + fmx + "\u00A0ms";
+                            summary.setTextColor(fg > 0 ? GREEN : RED);
+                            summary.setText(s);
+                        } else if (replies.isEmpty()) {
+                            summary.setTextColor(RED);
+                            summary.setText("مفيش رد من " + host + " — العنوان مش بيرد أو محجوب");
+                        }
+                        if (replies.isEmpty() && fg == 0 && fs > 0) {
+                            add(out, diagRowInner("النتيجة", "مفيش أي رد — الهدف مش بيرد أو الشبكة بتمنع ICMP", RED),
+                                    MATCH_PARENT, WRAP_CONTENT, dpx(8));
+                        }
+                        int i = 0;
+                        for (String[] rp : replies) {
+                            i++;
+                            String label = rp[0].isEmpty() ? ("رد " + i) : ("رد " + rp[0]);
+                            String val = (rp[2].isEmpty() ? "—" : rp[2] + " ms")
+                                    + (rp[1].isEmpty() ? "" : "  ·  " + rp[1]);
+                            add(out, diagRowInner(label, val, TXT), MATCH_PARENT, WRAP_CONTENT, dpx(8));
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void runNetDiag(final LinearLayout list) {
+        list.removeAllViews();
+        final LinearLayout dslRow = diagRowInner("خط DSL", "بيفحص…", MUTED);
+        add(list, dslRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        final LinearLayout inetRow = diagRowInner("اتصال الراوتر بالإنترنت", "مستني…", MUTED);
+        add(list, inetRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                /* step 1: DSL line state, straight from the router */
+                String dslText;
+                int dslColor;
+                try {
+                    List<Map<String, String>> cfg = router.list("WAN_DSL_INTF_CFG", "status",
+                            "downstreamCurrRate", "upstreamCurrRate");
+                    if (cfg.isEmpty()) {
+                        dslText = "مش لاقي بيانات الخط";
+                        dslColor = MUTED;
+                    } else {
+                        Map<String, String> c = cfg.get(0);
+                        String st = val(c, "status");
+                        String dn = val(c, "downstreamCurrRate");
+                        String up = val(c, "upstreamCurrRate");
+                        if (st.isEmpty()) { dslText = "مش لاقي بيانات الخط"; dslColor = MUTED; }
+                        else if ("Up".equalsIgnoreCase(st)) {
+                            dslText = "الخط شغال · " + dn + " / " + up + " kbps";
+                            dslColor = GREEN;
+                        } else {
+                            dslText = "الخط مش شغال (" + st + ")";
+                            dslColor = RED;
+                        }
+                    }
+                } catch (Throwable e) {
+                    dslText = "مقدرتش أقرا الخط: " + e.getMessage();
+                    dslColor = RED;
+                }
+                final String dt = dslText;
+                final int dc = dslColor;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        dslRow.removeAllViews();
+                        dslRow.addView(diagRowInner("خط DSL", dt, dc), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                    }
+                });
+
+                /* step 2: the router's own internet self-test */
+                String inetText;
+                int inetColor;
+                try {
+                    Map<String, String> tool = router.diagTool();
+                    String stack = val(tool, "__stack");
+                    int last = parseInt(val(tool, "lastResult"));
+                    if (last == 3) {
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                inetRow.removeAllViews();
+                                inetRow.addView(diagRowInner("اتصال الراوتر بالإنترنت", "الفحص شغال على الراوتر…", MUTED),
+                                        new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                            }
+                        });
+                    } else {
+                        router.startDiag(stack);
+                        int tries = 0;
+                        while (tries++ < 40) {
+                            Thread.sleep(1500);
+                            tool = router.diagTool();
+                            last = parseInt(val(tool, "lastResult"));
+                            if (last != 3) break;
+                        }
+                    }
+                    if (last == 1) { inetText = "الراوتر واصل للإنترنت"; inetColor = GREEN; }
+                    else if (last == 4) { inetText = "الراوتر مش قادر يعمل resolve للـ DNS — ظبط DNS يدوي"; inetColor = RED; }
+                    else if (last == 3) { inetText = "الفحص خد وقت أطول من المتوقع"; inetColor = MUTED; }
+                    else { inetText = "الفحص فشل — راجع إعدادات الخط مع المزود"; inetColor = RED; }
+                } catch (Throwable e) {
+                    inetText = "الراوتر رفض الطلب: " + e.getMessage();
+                    inetColor = RED;
+                }
+                final String it = inetText;
+                final int ic = inetColor;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        inetRow.removeAllViews();
+                        inetRow.addView(diagRowInner("اتصال الراوتر بالإنترنت", it, ic),
+                                new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private LinearLayout diagRowInner(String title, String value, int color) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text(this, title, 13, MUTED, false);
+        t.setGravity(Gravity.RIGHT);
+        row.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView v = text(this, value, 14, color, true);
+        v.setGravity(Gravity.RIGHT);
+        v.setPadding(0, dpx(5), 0, 0);
+        row.addView(v, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        return row;
+    }
+
+    private LinearLayout infoRow(String label, String value, int valueColor) {
+        LinearLayout r = hrow();
+        r.setPadding(0, dpx(16), 0, dpx(16));
+        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space s = new Space(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
+        sp.weight = 1;
+        r.addView(s, sp);
+        if (valueColor == GREEN) {
+            View dot = new View(this);
+            dot.setBackground(circle(GREEN, this));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dpx(8), dpx(8));
+            dlp.setMargins(0, 0, dpx(8), 0);
+            r.addView(dot, dlp);
+        }
+        add(r, text(this, value, 14, valueColor == 0 ? TXT : valueColor, true), WRAP_CONTENT, WRAP_CONTENT);
+        return r;
+    }
+
+    /* ------------------------------------------------------------------ speed sheet */
+
+    private void openSpeedSheet(final Host h) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(10), dpx(18), dpx(18));
+        /* keep the sheet above the bottom nav bar and let it scroll on short screens */
+        ScrollView sc = new ScrollView(this);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        sp.gravity = Gravity.BOTTOM;
+        int navH = (nav != null && nav.getVisibility() == View.VISIBLE) ? dpx(68) : 0;
+        sp.bottomMargin = navH + dpx(12);
+        sp.topMargin = dpx(30);
+        overlay.addView(sc, sp);
+
+        View grip = new View(this);
+        grip.setBackground(round(0xFF2A3040, 4, this));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dpx(40), dpx(4));
+        gp.gravity = Gravity.CENTER_HORIZONTAL;
+        sheet.addView(grip, gp);
+
+        LinearLayout top = hrow();
+        top.setPadding(0, dpx(14), 0, 0);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = text(this, "تحديد السرعة", 17, TXT, true);
+        t1.setGravity(Gravity.RIGHT);
+        TextView t2 = text(this, h.name + "  •  " + h.ip, 12, MUTED, false);
+        t2.setGravity(Gravity.RIGHT);
+        t2.setPadding(0, dpx(6), 0, 0);
+        titles.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        titles.addView(t2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        top.addView(titles, tlp);
+        LinearLayout close = circleButton(Icon.CLOSE, MUTED);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        top.addView(close, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        add(sheet, top, MATCH_PARENT, WRAP_CONTENT);
+
+        int[] cur = limits.containsKey(h.ip) ? limits.get(h.ip) : new int[]{0, 0, 0};
+        final int[] down = {cur[1] > 0 ? cur[1] : 10};
+        final int[] up = {cur[0] > 0 ? cur[0] : 2};
+        final boolean[] on = {cur[2] == 1};
+
+        add(sheet, stepper("تحميل", down), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(sheet, stepper("رفع", up), MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        LinearLayout rowT = hrow();
+        rowT.setBackground(round(FIELD, 14, this));
+        rowT.setPadding(dpx(14), dpx(12), dpx(14), dpx(12));
+        add(rowT, text(this, "مفعل", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
+        Space spc = new Space(this);
+        LinearLayout.LayoutParams spclp = new LinearLayout.LayoutParams(0, 1);
+        spclp.weight = 1;
+        rowT.addView(spc, spclp);
+        final Toggle tg = new Toggle(this, on[0]);
+        tg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { on[0] = !on[0]; tg.setChecked(on[0]); }
+        });
+        rowT.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        add(sheet, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        final TextView save = bigButton("حفظ");
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                save.setText("بحفظ...");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        String err = null;
+                        try {
+                            applyLimit(h, on[0] ? up[0] : 0, on[0] ? down[0] : 0);
+                            loadLimits();
+                        } catch (Throwable e) { err = e.getMessage(); }
+                        final String fe = err;
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                save.setText("حفظ");
+                                overlay.setVisibility(View.GONE);
+                                toast(fe == null ? "اتحفظ" : "فشل: " + fe);
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        add(sheet, save, MATCH_PARENT, dpx(52), dpx(16));
+    }
+
+    private LinearLayout stepper(String label, final int[] value) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        TextView l = label(label);
+        add(wrap, l, MATCH_PARENT, WRAP_CONTENT);
+        LinearLayout box = hrow();
+        box.setBackground(round(FIELD, 14, this));
+        box.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
+        final TextView v = text(this, value[0] + " Mbps", 15, TXT, true);
+        v.setGravity(Gravity.CENTER);
+        LinearLayout minus = circleButton(Icon.MINUS, MUTED);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { value[0] = Math.max(1, value[0] - 1); v.setText(value[0] + " Mbps"); }
+        });
+        LinearLayout plus = circleButton(Icon.PLUS, MUTED);
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { value[0] = Math.min(1000, value[0] + 1); v.setText(value[0] + " Mbps"); }
+        });
+        box.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        vlp.weight = 1;
+        box.addView(v, vlp);
+        box.addView(plus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        add(wrap, box, MATCH_PARENT, dpx(52), dpx(8));
+        return wrap;
+    }
+
+    private void applyLimit(Host h, int upKbps, int downKbps) throws Exception {
+        Map<String, String> tc = router.get("TC", "0,0,0,0,0,0", "enable", "upTotalBW", "downTotalBW", "linkType");
+        String en = val(tc, "enable");
+        if ("0".equals(en) || en.isEmpty()) {
+            int upTotal = parseInt(val(tc, "upTotalBW"));
+            int downTotal = parseInt(val(tc, "downTotalBW"));
+            if (upTotal <= 0 || downTotal <= 0) {
+                try {
+                    Map<String, String> dsl = router.get("WAN_DSL_INTF_CFG", "0,0,0,0,0,0",
+                            "upstreamCurrRate", "downstreamCurrRate");
+                    downTotal = parseInt(val(dsl, "downstreamCurrRate"));
+                    upTotal = parseInt(val(dsl, "upstreamCurrRate"));
+                } catch (Throwable ignored) { }
+            }
+            if (upTotal <= 0) upTotal = 20000;
+            if (downTotal <= 0) downTotal = 100000;
+            router.set("TC", "0,0,0,0,0,0", "enable=3", "upTotalBW=" + upTotal,
+                    "downTotalBW=" + downTotal, "linkType=0");
+        }
+        long ipNum = ipToNum(h.ip);
+        String existing = null;
+        List<Map<String, String>> rules = router.list("TC_RULE", "startIP", "endIP");
+        for (Map<String, String> r : rules) {
+            if (val(r, "startIP").equals(String.valueOf(ipNum))) existing = val(r, "__stack");
+        }
+        if (upKbps <= 0 && downKbps <= 0) {
+            if (existing != null) router.del("TC_RULE", existing);
+            return;
+        }
+        String[] attrs = {
+                "startIP=" + ipNum, "endIP=" + ipNum, "startPort=0", "endPort=0",
+                "protocol=0", "precedence=0",
+                "upMinBW=0", "upMaxBW=" + (upKbps * 1000),
+                "downMinBW=0", "downMaxBW=" + (downKbps * 1000),
+                "enable=1", "flag=1"
+        };
+        if (existing != null) router.set("TC_RULE", existing, attrs);
+        else router.add("TC_RULE", null, attrs);
+    }
+
+    /* ------------------------------------------------------------------ formatting */
+
+    private static String val(Map<String, String> m, String k) {
+        String v = m == null ? null : m.get(k);
+        return v == null ? "" : v;
+    }
+
+    private static int parseInt(String s) {
+        try { return (int) Double.parseDouble(s.trim()); } catch (Exception e) { return 0; }
+    }
+
+    private static long parseLong(String s) {
+        try { return (long) Double.parseDouble(s.trim()); } catch (Exception e) { return 0; }
+    }
+
+    private static long ipToNum(String ip) {
+        try {
+            String[] p = ip.split("\\.");
+            long n = 0;
+            for (int i = 0; i < 4; i++) n = (n << 8) | (Integer.parseInt(p[i]) & 0xFF);
+            return n;
+        } catch (Exception e) { return 0; }
+    }
+
+    private static String ipFromNum(String s) {
+        try {
+            long n = Long.parseLong(s.trim());
+            return ((n >> 24) & 0xFF) + "." + ((n >> 16) & 0xFF) + "." + ((n >> 8) & 0xFF) + "." + (n & 0xFF);
+        } catch (Exception e) { return s; }
+    }
+
+    private static String bytes(long b) {
+        if (b < 0) return "—";
+        if (b >= 1073741824L) return String.format(Locale.US, "%.2f", b / 1073741824.0);
+        if (b >= 1048576L) return String.format(Locale.US, "%.1f", b / 1048576.0);
+        if (b >= 1024L) return String.format(Locale.US, "%.0f", b / 1024.0);
+        return String.valueOf(b);
+    }
+
+    private static String unit(long b) {
+        if (b < 0) return "";
+        if (b >= 1073741824L) return "GB";
+        if (b >= 1048576L) return "MB";
+        if (b >= 1024L) return "KB";
+        return "B";
+    }
+
+    private static String uptime(long sec) {
+        if (sec <= 0) return "—";
+        long d = sec / 86400, h = (sec % 86400) / 3600, m = (sec % 3600) / 60;
+        if (d > 0) return d + " يوم " + String.format(Locale.US, "%02d:%02d", h, m);
+        return String.format(Locale.US, "%02d:%02d", h, m);
+    }
+
+    /* ------------------------------------------------------------------ custom views */
+
+    static class Toggle extends View {
+        private boolean checked;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Toggle(Context c, boolean on) { super(c); checked = on; }
+
+        void setChecked(boolean b) { checked = b; invalidate(); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            p.setColor(checked ? ACCENT : 0xFF3A4152);
+            cv.drawRoundRect(new RectF(0, 0, w, h), h / 2, h / 2, p);
+            p.setColor(0xFFFFFFFF);
+            float r = h / 2 - dp(getContext(), 3);
+            float cx = checked ? w - h / 2 : h / 2;
+            cv.drawCircle(cx, h / 2, r, p);
+        }
+    }
+
+    static class Bars extends View {
+        private final List<Float> down, up;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Bars(Context c, List<Float> d, List<Float> u) {
+            super(c);
+            down = new ArrayList<Float>(d);
+            up = new ArrayList<Float>(u);
+            while (down.size() < 18) down.add(0f);
+            while (up.size() < 18) up.add(0f);
+            tp.setColor(0xFF7C8598);
+            tp.setTextSize(dp(c, 9.5f));
+            tp.setAntiAlias(true);
+            grid.setColor(0xFF232A38);
+            grid.setStrokeWidth(Math.max(1f, dp(c, 1)));
+        }
+
+        /** Rounds the top of the scale up to a readable number, so bar length means something. */
+        private static float niceMax(float v) {
+            if (v <= 1f) return 1f;
+            float[] steps = {1f, 2f, 5f, 10f, 20f, 25f, 50f, 100f, 200f, 500f, 1000f};
+            for (float st : steps) if (v <= st) return st;
+            return (float) Math.ceil(v / 1000f) * 1000f;
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            int n = 18;
+            float axisL = dp(getContext(), 34);
+            float plotL = axisL, plotR = w - dp(getContext(), 6);
+            float plotT = dp(getContext(), 10), plotB = h - dp(getContext(), 15);
+            float peak = 0f;
+            for (int i = 0; i < n; i++) {
+                peak = Math.max(peak, down.get(i));
+                peak = Math.max(peak, up.get(i));
+            }
+            float scale = niceMax(peak);
+
+            for (int k = 0; k <= 2; k++) {
+                float val = scale * k / 2f;
+                float y = plotB - (plotB - plotT) * k / 2f;
+                cv.drawLine(plotL, y, plotR, y, grid);
+                String s = val >= 10 ? String.format(Locale.US, "%.0f", val)
+                        : String.format(Locale.US, "%.1f", val);
+                cv.drawText(s, dp(getContext(), 2), y + dp(getContext(), 3.5f), tp);
+            }
+
+            float slot = (plotR - plotL) / n;
+            float bw = Math.max(dp(getContext(), 2), slot * 0.30f);
+            float inner = bw * 2 + dp(getContext(), 1);
+            for (int i = 0; i < n; i++) {
+                float x = plotR - (i + 1) * slot + (slot - inner) / 2f;
+                float dh = (down.get(i) / scale) * (plotB - plotT);
+                float uh = (up.get(i) / scale) * (plotB - plotT);
+                int alpha = 235 - i * 10;
+                if (alpha < 70) alpha = 70;
+                p.setColor((alpha << 24) | 0x007C6CF6);
+                cv.drawRoundRect(new RectF(x, plotB - dh, x + bw, plotB), bw / 3f, bw / 3f, p);
+                p.setColor((alpha << 24) | 0x002FD07A);
+                cv.drawRoundRect(new RectF(x + bw + dp(getContext(), 1), plotB - uh,
+                        x + inner, plotB), bw / 3f, bw / 3f, p);
+            }
+
+            grid.setColor(0xFF3A4256);
+            cv.drawLine(plotL, plotB, plotR, plotB, grid);
+            grid.setColor(0xFF232A38);
+
+            tp.setTextAlign(Paint.Align.LEFT);
+            cv.drawText("-60 د", plotL, h - dp(getContext(), 3), tp);
+            tp.setTextAlign(Paint.Align.CENTER);
+            cv.drawText("-30 د", (plotL + plotR) / 2f, h - dp(getContext(), 3), tp);
+            tp.setTextAlign(Paint.Align.RIGHT);
+            cv.drawText("الآن", plotR, h - dp(getContext(), 3), tp);
+            tp.setTextAlign(Paint.Align.LEFT);
+        }
+    }
+}
+

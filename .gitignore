@@ -1,6 +1,5 @@
 build/
-libs/*.jar
 *.apk
 *.keystore
 *.jks
-local.properties
+*.class

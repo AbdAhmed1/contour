@@ -1,0 +1,60 @@
+# Contour — what this build is, and what the router can actually do
+
+Android app (`com.contour.router`) for the WE-branded TP-Link VN020-F3 router. Arabic RTL UI, Java, no
+Gradle: it is built with aapt2 + javac + d8 + apksigner (see BUILD.md for the exact chain).
+
+**Review focus:** the twelve UI fixes agreed in the group, developer mode (one switch in settings plus a
+small switch on the login screen, off by default, technical readouts inline), and the removal of the
+Wi-Fi "kick" action because the firmware does not support it.
+
+## The router
+
+- TP-Link VN020-F3, sold as WE in Egypt (TD-W9960 family). Gateway `192.168.1.1`.
+- Web UI on ports 80 and 443 only. HTTPS negotiates TLS 1.0/1.1 with RSA-CBC suites; the app carries
+  BouncyCastle (`libs/bctls`) because the platform TLS stack refuses those versions.
+- `INCLUDE_LOGIN_USERNAME=0`: the login form is password-only. `UserName` is still required, and it is
+  sent as `rsaHex("admin")` — the raw string, not base64. Only the password is base64'd before RSA.
+  The app shows a username field anyway and falls back to `admin` when it is empty.
+
+## Data path
+
+- Login: `POST /cgi/getParm` gives `nn`/`ee` (RSA modulus and exponent) and `seq`; then
+  `POST /cgi/login?UserName=..&Passwd=..&Action=1&LoginStatus=0`; `ret=0` is success (71233 = bad
+  credentials). `GET /` returns `var token=` which is sent back as the `TokenID` header.
+- `/cgi_gdpr` answers 500 on this unit. Never use it.
+- Data: the act goes in the URL — `POST /cgi?<act>` with a body of `[OID#stack#parentStack]index,count`
+  followed by bare attribute names (`attr=value` per line for set/add).
+- Acts: 1 get, 2 set, 3 add, 4 del, 5 list (ACT_GL), 6 list on the wireless stack, 7 op, 8 cgi.
+- Responses: blocks are bracketed `[stack]index`, each preceded by a counter token to strip (`5d`, `3d`,
+  `8`), attributes are `name=value`, and `[error]0` means success. A non-zero code is a real error and is
+  shown to the user instead of an empty screen.
+
+## Error codes seen
+
+- `9804` — `CMM_OBJECT_NOT_FOUND`, "Corresponding object not found" (the object does not exist here).
+- `9003` — `CMM_INVALID_ARGUMENTS` (the object exists but not with these arguments).
+- `71014` — rejected act on `/cgi` when the act is in the body instead of the URL.
+
+## What this firmware cannot do
+
+- **No Wi-Fi kick / deauth / disassoc of any kind.** `LAN_WLAN_ASSOC_DEV` is read-only, the operation list
+  has no such op, and asking for one returns 9804. The action was removed from the app in v49.
+- No MAC filter in this build.
+- `INCLUDE_STS_INTF=0`: interface traffic counters are compiled out, so there is no per-device or total
+  usage, and no true line speed. The app says so instead of showing zeros.
+- `WAN_PPP_CONN_STATS` and `IF_STS_ENTRY` are absent (9003 / 9804).
+
+## What it can do
+
+- Access-control blocking: `INTERNAL_HOST` (`type=1`, mac) + `RULE` (`action=1`, enable=1). This is the
+  "block" in the app, and it is permanent until removed.
+- Bandwidth control per device: `TC` (enable + totals) + `TC_RULE` (per-IP up/down limits in kbps).
+- Read the wireless client table: `ACT_OP_WLAN_UPDATE_ASSOC` (act=7) then `LAN_WLAN_ASSOC_DEV` (act=6) —
+  hostname, MAC, packet counts. Used to decide which devices are really on Wi-Fi.
+- WPS, wireless schedule, multi-SSID, DDNS, static routing, system log (`/cgi/log`), reboot
+  (`ACT_REBOOT` via act=7), and the router's own connectivity self test (`ACT_DIAG_STARTDIAG`).
+
+## Build and signing
+
+`BUILD.md` has the exact commands. Signing key is not in this repo; builds must be signed with the same
+keystore the user already installs over (alias `androiddebugkey`), or Android refuses the update.

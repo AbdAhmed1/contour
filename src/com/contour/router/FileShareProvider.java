@@ -38,7 +38,12 @@ public class FileShareProvider extends ContentProvider {
         return c;
     }
 
-    @Override public String getType(Uri uri) { return "application/zip"; }
+    @Override public String getType(Uri uri) {
+        String n = fileFor(uri).getName().toLowerCase(java.util.Locale.US);
+        if (n.endsWith(".txt")) return "text/plain";
+        if (n.endsWith(".log")) return "text/plain";
+        return "application/zip";
+    }
 
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
 
