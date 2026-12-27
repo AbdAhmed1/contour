@@ -67,15 +67,19 @@ public class MainActivity extends Activity {
     private String dslStatus = "";
     private String dslMod = "";
     private long dslDown = 0, dslUp = 0, dslDownMax = 0, dslUpMax = 0;
-    private final java.util.List<String[]> ifaces = new java.util.ArrayList<String[]>();
     private double downMbps = 0, upMbps = 0;
     private final List<Float> history = new ArrayList<Float>();
     private final List<Float> historyUp = new ArrayList<Float>();
     private long uptimeSec = -1;
 
-    private final List<Host> hosts = new ArrayList<Host>();
-    private final List<Host> blocked = new ArrayList<Host>();
-    private final Map<String, int[]> limits = new HashMap<String, int[]>();
+    /* Replaced whole, never edited in place: a background thread builds the next version while the
+       UI thread reads the current one, so a reader can never see a half-filled list. */
+    private volatile List<Host> hosts = new ArrayList<Host>();
+    private volatile List<Host> blocked = new ArrayList<Host>();
+    private volatile Map<String, int[]> limits = new HashMap<String, int[]>();
+    private final Object dataLock = new Object();
+    /* One live poll per screen: re-entering a tab cancels the old one instead of stacking a second. */
+    private Runnable devicesLoop, usageLoop;
     private String filter = "";
     private SharedPreferences prefs;
     private TextView matrixView;
@@ -300,6 +304,8 @@ public class MainActivity extends Activity {
 
     private void goTab(int idx) {
         if (!connected) { showConnect(); return; }
+        if (devicesLoop != null) ui.removeCallbacks(devicesLoop);
+        if (usageLoop != null) ui.removeCallbacks(usageLoop);
         tab = idx;
         rebuildNav();
         switch (idx) {
@@ -315,6 +321,49 @@ public class MainActivity extends Activity {
     private void markTab(int idx) {
         tab = idx;
         rebuildNav();
+    }
+
+    /**
+     * The router dropped the session: stop pretending the screen is fine, say so, and put the login
+     * screen back up with the saved password filled in.
+     */
+    private void sessionExpired() {
+        if (!router.isSessionLost()) return;
+        router.clearSessionLost();
+        connected = false;
+        toast("الجلسة انتهت مع الراوتر — دخل تاني");
+        showConnect();
+    }
+
+    /** Called from a background task that failed: turn a dropped session into the login screen. */
+    private void sessionLostFromBg() {
+        if (!router.isSessionLost()) return;
+        ui.post(new Runnable() { @Override public void run() { sessionExpired(); } });
+    }
+
+    /** Error text for a failed task, with the session case handled instead of shown raw. */
+    private String failMsg(Throwable e) {
+        if (router.isSessionLost()) {
+            sessionLostFromBg();
+            return "الجلسة انتهت — محتاج تدخل تاني";
+        }
+        return e.getMessage();
+    }
+
+    /** The stack of the first row whose attribute equals want, or null: used to confirm a write landed. */
+    private String findStack(String oid, String attr, String want) throws Exception {
+        for (Map<String, String> r : router.list(oid, attr)) {
+            if (want.equals(val(r, attr))) return val(r, "__stack");
+        }
+        return null;
+    }
+
+    /** True when a row with this stack still exists, asked through an attribute the OID always has. */
+    private boolean stackExists(String oid, String attr, String stack) throws Exception {
+        for (Map<String, String> r : router.list(oid, attr)) {
+            if (stack.equals(val(r, "__stack"))) return true;
+        }
+        return false;
     }
 
     private void setNavVisible(boolean v) {
@@ -842,8 +891,7 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Throwable ignored) { }
-        hosts.clear();
-        hosts.addAll(list);
+        hosts = list;
     }
 
     private void loadBlocked() throws Exception {
@@ -870,8 +918,7 @@ public class MainActivity extends Activity {
             if (h.name.contains("#")) h.name = h.name.substring(0, h.name.indexOf('#'));
             list.add(h);
         }
-        blocked.clear();
-        blocked.addAll(list);
+        blocked = list;
     }
 
     private void loadWlan() throws Exception {
@@ -896,14 +943,15 @@ public class MainActivity extends Activity {
 
     private void loadLimits() throws Exception {
         List<Map<String, String>> rules = router.list("TC_RULE", "startIP", "endIP", "upMaxBW", "downMaxBW", "enable");
-        limits.clear();
+        Map<String, int[]> fresh = new HashMap<String, int[]>();
         for (Map<String, String> r : rules) {
             String ip = ipFromNum(val(r, "startIP"));
             int up = Math.round(parseInt(val(r, "upMaxBW")) / 1000f);
             int down = Math.round(parseInt(val(r, "downMaxBW")) / 1000f);
             int en = "1".equals(val(r, "enable")) ? 1 : 0;
-            limits.put(ip, new int[]{up, down, en});
+            fresh.put(ip, new int[]{up, down, en});
         }
+        limits = fresh;
     }
 
     private void loadUsage() {
@@ -924,10 +972,12 @@ public class MainActivity extends Activity {
             double secs = (now - prevTs) / 1000.0;
             downMbps = (rxBytes - prevRx) * 8.0 / secs / 1000000.0;
             upMbps = (txBytes - prevTx) * 8.0 / secs / 1000000.0;
-            history.add(0, (float) downMbps);
-            while (history.size() > 18) history.remove(history.size() - 1);
-            historyUp.add(0, (float) upMbps);
-            while (historyUp.size() > 18) historyUp.remove(historyUp.size() - 1);
+            synchronized (dataLock) {
+                history.add(0, (float) downMbps);
+                while (history.size() > 18) history.remove(history.size() - 1);
+                historyUp.add(0, (float) upMbps);
+                while (historyUp.size() > 18) historyUp.remove(historyUp.size() - 1);
+            }
         }
         prevRx = rxBytes; prevTx = txBytes; prevTs = now;
         try {
@@ -942,7 +992,7 @@ public class MainActivity extends Activity {
     /** This firmware is built with INCLUDE_STS_INTF=0: it has no interface traffic counters. */
     private void probeCounters() {
         long rx = -1, tx = -1;
-        ifaces.clear();
+        List<String[]> freshIfaces = new ArrayList<String[]>();
         try {
             List<Map<String, String>> st = router.list("IF_STS_ENTRY");
             long wanRx = 0, wanTx = 0, allRx = 0, allTx = 0;
@@ -952,7 +1002,7 @@ public class MainActivity extends Activity {
                 if (name.isEmpty()) continue;
                 long a = parseLong(val(r, "bytesRx"));
                 long b = parseLong(val(r, "bytesTx"));
-                ifaces.add(new String[]{name, String.valueOf(a), String.valueOf(b)});
+                freshIfaces.add(new String[]{name, String.valueOf(a), String.valueOf(b)});
                 allRx += Math.max(0, a);
                 allTx += Math.max(0, b);
                 String ln = name.toLowerCase(Locale.US);
@@ -963,7 +1013,7 @@ public class MainActivity extends Activity {
                 }
             }
             if (wanFound) { rx = wanRx; tx = wanTx; }
-            else if (!ifaces.isEmpty()) { rx = allRx; tx = allTx; }
+            else if (!freshIfaces.isEmpty()) { rx = allRx; tx = allTx; }
         } catch (Throwable ignored) { }
         if (rx <= 0 && tx <= 0) {
             rx = -1; tx = -1;
@@ -1045,9 +1095,10 @@ public class MainActivity extends Activity {
 
         fillDevices(col);
 
-        ui.postDelayed(new Runnable() {
+        if (devicesLoop != null) ui.removeCallbacks(devicesLoop);
+        devicesLoop = new Runnable() {
             @Override public void run() {
-                if (!connected || tab != 0) return;
+                if (!connected || tab != 0) { devicesLoop = null; return; }
                 new Thread(new Runnable() {
                     @Override public void run() {
                         try {
@@ -1056,12 +1107,13 @@ public class MainActivity extends Activity {
                             ui.post(new Runnable() {
                                 @Override public void run() { if (connected && tab == 0) fillDevices(col); }
                             });
-                        } catch (Throwable ignored) { }
+                        } catch (Throwable t) { sessionLostFromBg(); }
                     }
                 }).start();
                 ui.postDelayed(this, 8000);
             }
-        }, 8000);
+        };
+        ui.postDelayed(devicesLoop, 8000);
     }
 
     private void fillDevices(LinearLayout col) {
@@ -1143,13 +1195,30 @@ public class MainActivity extends Activity {
                 String entry = (h.name + "#" + h.mac.replace(":", "") + "_bl");
                 if (entry.length() > 31) entry = entry.substring(0, 31);
                 try {
+                    /* Two calls: the host entry, then the rule that actually blocks it. Each one is
+                       confirmed, and the host entry is taken back out if the rule does not land, so a
+                       failure cannot leave a half-applied block behind. */
                     router.add("INTERNAL_HOST", null, "type=1", "entryName=" + entry, "mac=" + h.mac);
-                    router.add("RULE", null, "isParentCtrl=0", "ruleName=" + entry,
-                            "internalHostRef=" + entry, "externalHostRef=", "scheduleRef=",
-                            "action=1", "enable=1");
+                    if (findStack("INTERNAL_HOST", "entryName", entry) == null) {
+                        throw new Exception("الراوتر مرحبش بجهاز الحظر");
+                    }
+                    try {
+                        router.add("RULE", null, "isParentCtrl=0", "ruleName=" + entry,
+                                "internalHostRef=" + entry, "externalHostRef=", "scheduleRef=",
+                                "action=1", "enable=1");
+                        if (findStack("RULE", "ruleName", entry) == null) {
+                            throw new Exception("القاعدة مترحبتش");
+                        }
+                    } catch (Throwable ruleFail) {
+                        try {
+                            String back = findStack("INTERNAL_HOST", "entryName", entry);
+                            if (back != null) router.del("INTERNAL_HOST", back);
+                        } catch (Throwable ignored) { }
+                        throw ruleFail;
+                    }
                     loadBlocked();
                     loadHosts();
-                } catch (Throwable e) { err = e.getMessage(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String fe = err;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -1236,10 +1305,23 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 String err = null;
                 try {
-                    if (!h.ruleStack.isEmpty()) router.del("RULE", h.ruleStack);
-                    if (!h.hostStack.isEmpty()) router.del("INTERNAL_HOST", h.hostStack);
+                    /* The rule is what blocks; the host entry is only its anchor. Each delete is
+                       confirmed, and a leftover anchor is reported as harmless rather than as a
+                       failed unblock. */
+                    if (!h.ruleStack.isEmpty()) {
+                        router.del("RULE", h.ruleStack);
+                        if (stackExists("RULE", "ruleName", h.ruleStack)) {
+                            throw new Exception("القاعدة لسه موجودة — الحظر لسه شغال");
+                        }
+                    }
+                    if (!h.hostStack.isEmpty()) {
+                        router.del("INTERNAL_HOST", h.hostStack);
+                        if (stackExists("INTERNAL_HOST", "entryName", h.hostStack)) {
+                            throw new Exception("القاعدة اتشالت فالجهاز مش محظور، لكن سجل الجهاز فضل في الراوتر");
+                        }
+                    }
                     loadBlocked();
-                } catch (Throwable e) { err = e.getMessage(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String fe = err;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -1342,7 +1424,7 @@ public class MainActivity extends Activity {
                                     "WPAEncryptionModes=" + wpaEnc,
                                     "IEEE11iEncryptionModes=" + wpaEnc);
                             loadWlan();
-                        } catch (Throwable e) { err = e.getMessage(); }
+                        } catch (Throwable e) { err = failMsg(e); }
                         final String fe = err;
                         ui.post(new Runnable() {
                             @Override public void run() {
@@ -1375,9 +1457,10 @@ public class MainActivity extends Activity {
         markTab(3);
         final LinearLayout col = body(true);
         renderUsage(col);
-        ui.postDelayed(new Runnable() {
+        if (usageLoop != null) ui.removeCallbacks(usageLoop);
+        usageLoop = new Runnable() {
             @Override public void run() {
-                if (!connected || tab != 3) return;
+                if (!connected || tab != 3) { usageLoop = null; return; }
                 new Thread(new Runnable() {
                     @Override public void run() {
                         loadUsage();
@@ -1390,7 +1473,8 @@ public class MainActivity extends Activity {
                 }).start();
                 ui.postDelayed(this, 6000);
             }
-        }, 4000);
+        };
+        ui.postDelayed(usageLoop, 4000);
     }
 
     private void renderUsage(LinearLayout col) {
@@ -1449,7 +1533,12 @@ public class MainActivity extends Activity {
             legend.addView(text(this, "آخر ساعة · Mbps", 10.5f, MUTED, false),
                     new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             add(sp, legend, MATCH_PARENT, WRAP_CONTENT);
-            add(sp, new Bars(this, history, historyUp), MATCH_PARENT, dpx(112), dpx(8));
+            List<Float> histDown, histUp;
+            synchronized (dataLock) {
+                histDown = new ArrayList<Float>(history);
+                histUp = new ArrayList<Float>(historyUp);
+            }
+            add(sp, new Bars(this, histDown, histUp), MATCH_PARENT, dpx(112), dpx(8));
             add(col, sp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
         } else {
             LinearLayout nc = new LinearLayout(this);
@@ -1536,7 +1625,7 @@ public class MainActivity extends Activity {
                 try {
                     router.set("STAT_CFG", "0,0,0,0,0,0", on ? "Enable=1" : "Enable=0");
                     statEnabled = on;
-                } catch (Throwable e) { err = e.getMessage(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String fe = err;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -1557,8 +1646,8 @@ public class MainActivity extends Activity {
                     router.set("STAT_CFG", "0,0,0,0,0,0", "action=1");
                     prevRx = -1; prevTx = -1; prevTs = 0;
                     rxBytes = 0; txBytes = 0; upMbps = 0; downMbps = 0;
-                    history.clear();
-                } catch (Throwable e) { err = e.getMessage(); }
+                    synchronized (dataLock) { history.clear(); historyUp.clear(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String fe = err;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -1845,7 +1934,7 @@ public class MainActivity extends Activity {
                 String err = null;
                 try {
                     router.reboot();
-                } catch (Throwable e) { err = e.getMessage(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String fe = err;
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -1993,7 +2082,7 @@ public class MainActivity extends Activity {
                 String err = null;
                 try {
                     text = router.systemLog();
-                } catch (Throwable e) { err = e.getMessage(); }
+                } catch (Throwable e) { err = failMsg(e); }
                 final String ft = text;
                 final String fe = err;
                 ui.post(new Runnable() {
@@ -2184,7 +2273,7 @@ public class MainActivity extends Activity {
                         try {
                             router.renameHost(h.stack, n, h.mac);
                             loadHosts();
-                        } catch (Throwable e) { err = e.getMessage(); }
+                        } catch (Throwable e) { err = failMsg(e); }
                         final String fe = err;
                         ui.post(new Runnable() {
                             @Override public void run() {
@@ -2759,7 +2848,7 @@ public class MainActivity extends Activity {
                         try {
                             applyLimit(h, on[0] ? up[0] : 0, on[0] ? down[0] : 0);
                             loadLimits();
-                        } catch (Throwable e) { err = e.getMessage(); }
+                        } catch (Throwable e) { err = failMsg(e); }
                         final String fe = err;
                         ui.post(new Runnable() {
                             @Override public void run() {
@@ -2805,8 +2894,12 @@ public class MainActivity extends Activity {
     }
 
     private void applyLimit(Host h, int upKbps, int downKbps) throws Exception {
+        /* Enabling the global shaper and writing the per-device rule are two calls. If the rule does
+           not land, the shaper is put back the way it was, and every step is confirmed by reading the
+           router back instead of trusting the reply. */
         Map<String, String> tc = router.get("TC", "0,0,0,0,0,0", "enable", "upTotalBW", "downTotalBW", "linkType");
         String en = val(tc, "enable");
+        boolean enabledHere = false;
         if ("0".equals(en) || en.isEmpty()) {
             int upTotal = parseInt(val(tc, "upTotalBW"));
             int downTotal = parseInt(val(tc, "downTotalBW"));
@@ -2822,6 +2915,11 @@ public class MainActivity extends Activity {
             if (downTotal <= 0) downTotal = 100000;
             router.set("TC", "0,0,0,0,0,0", "enable=3", "upTotalBW=" + upTotal,
                     "downTotalBW=" + downTotal, "linkType=0");
+            enabledHere = true;
+            String now = val(router.get("TC", "0,0,0,0,0,0", "enable"), "enable");
+            if ("0".equals(now) || now.isEmpty()) {
+                throw new Exception("تنظيم السرعة ماشتغلش على الراوتر");
+            }
         }
         long ipNum = ipToNum(h.ip);
         String existing = null;
@@ -2830,7 +2928,12 @@ public class MainActivity extends Activity {
             if (val(r, "startIP").equals(String.valueOf(ipNum))) existing = val(r, "__stack");
         }
         if (upKbps <= 0 && downKbps <= 0) {
-            if (existing != null) router.del("TC_RULE", existing);
+            if (existing != null) {
+                router.del("TC_RULE", existing);
+                if (stackExists("TC_RULE", "startIP", existing)) {
+                    throw new Exception("حد السرعة لسه موجود بعد الحذف");
+                }
+            }
             return;
         }
         String[] attrs = {
@@ -2840,8 +2943,18 @@ public class MainActivity extends Activity {
                 "downMinBW=0", "downMaxBW=" + (downKbps * 1000),
                 "enable=1", "flag=1"
         };
-        if (existing != null) router.set("TC_RULE", existing, attrs);
-        else router.add("TC_RULE", null, attrs);
+        try {
+            if (existing != null) router.set("TC_RULE", existing, attrs);
+            else router.add("TC_RULE", null, attrs);
+            if (findStack("TC_RULE", "startIP", String.valueOf(ipNum)) == null) {
+                throw new Exception("حد السرعة مترحبش");
+            }
+        } catch (Throwable e) {
+            if (enabledHere) {
+                try { router.set("TC", "0,0,0,0,0,0", "enable=0"); } catch (Throwable ignored) { }
+            }
+            throw e;
+        }
     }
 
     /* ------------------------------------------------------------------ formatting */

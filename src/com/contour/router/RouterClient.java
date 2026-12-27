@@ -57,6 +57,8 @@ public class RouterClient {
     private BigInteger modulus;
     private BigInteger exponent;
     private boolean loggedIn = false;
+    /** True when the router dropped the session mid-task (the token stopped working). */
+    private boolean sessionLost = false;
     private boolean https = false;
     private int port = 0;
     private final java.util.LinkedHashMap<String, String> cookies = new java.util.LinkedHashMap<String, String>();
@@ -125,6 +127,11 @@ public class RouterClient {
     public String getLastError() { return lastError; }
     public boolean isLoggedIn() { return loggedIn; }
 
+    /** Set when a request failed because the session was gone, not because the request was wrong. */
+    public boolean isSessionLost() { return sessionLost; }
+
+    public void clearSessionLost() { sessionLost = false; }
+
     /* ---------------------------------------------------------------- network */
 
     /** Force every socket in this process onto the Wi-Fi network, not mobile data. */
@@ -177,6 +184,7 @@ public class RouterClient {
         user = user.trim();
         password = pwd;
         loggedIn = false;
+        sessionLost = false;
         lastError = "";
         String stage = "getParm";
         trace = new StringBuilder();
@@ -272,6 +280,7 @@ public class RouterClient {
                 trace.append("clearBusy ok\n");
             } catch (Throwable ignored) { }
             loggedIn = true;
+            sessionLost = false;
             return true;
         } catch (Exception ex) {
             trace.append(stage).append(" ✗ ").append(fullErr(ex)).append("\n");
@@ -326,10 +335,39 @@ public class RouterClient {
             }
         }
         String body = "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
-        String resp = post("/cgi?" + act, body, true);
+        String resp;
+        try {
+            resp = post("/cgi?" + act, body, true);
+        } catch (Exception e) {
+            if (sessionGone()) {
+                loggedIn = false;
+                sessionLost = true;
+                throw new Exception("الجلسة انتهت — محتاج تدخل تاني");
+            }
+            throw e;
+        }
         trace.append("data /cgi?").append(act).append(" ").append(oid)
                 .append("[").append(lastStatus).append("] ").append(cut(resp, 200)).append("\n");
+        // a stale token makes this firmware answer with the login page instead of the data
+        if (resp.contains("pc-login") || resp.contains("login-password")) {
+            loggedIn = false;
+            sessionLost = true;
+            throw new Exception("الجلسة انتهت — محتاج تدخل تاني");
+        }
         return parse(resp);
+    }
+
+    /**
+     * After a failed data call, ask the router's home page whether it still carries a token.
+     * A network-level failure says nothing about the session, so it is reported as alive.
+     */
+    private boolean sessionGone() {
+        try {
+            String home = fetch("/");
+            return home != null && !home.contains("token");
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /* ------------------------------------------------------------------ ops + extras */
@@ -652,8 +690,12 @@ public class RouterClient {
         String firstErr;
         try {
             return Tls.exchange(host, p, req, ver, sc, 9000);
+        } catch (Tls.NotSent ns) {
+            // nothing reached the router, so the BouncyCastle attempt cannot duplicate a write
+            firstErr = ns.getMessage();
         } catch (Throwable t) {
-            firstErr = t.getClass().getSimpleName() + ": " + t.getMessage();
+            // the request may already be in the router's hands: never send it a second time here
+            throw new Exception("TLS(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")");
         }
         try {
             return bcExchange(req);

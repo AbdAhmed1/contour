@@ -14,7 +14,7 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v53 (versionCode 53, versionName 5.3)
+## Current build: v54 (versionCode 54, versionName 5.4)
 
 - The twelve UI fixes agreed in review: tab highlight follows the page, «الماك» label, units after the
   number, tab bar clears the system bar, «سرعة الاستجابة» instead of ping jargon, chart bars proportional
@@ -43,6 +43,14 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `X_TP_PreSharedKey` (the Wi-Fi password) in router replies, the diagnostic HTTP header dump says a cookie
   was set without printing its value, and the router-UI zip stores `index.htm` and the other `.htm` pages
   with the session token scrubbed.
+- **5.4** — the five findings from the static review. A dropped router session is now detected instead of
+  failing silently: a data call that comes back as the login page, or that fails while the home page no
+  longer carries a token, marks the session lost, and the app says so and puts the login screen back up with
+  the saved password filled in. The device, block and limit lists are replaced whole instead of being edited
+  in place, so the UI thread can never iterate a list a background thread is rewriting. Each screen keeps one
+  poll: re-entering a tab cancels the previous one instead of stacking a second. The BouncyCastle TLS fallback
+  now only runs when the request was never sent, so a write cannot be delivered twice. Block, unblock and the
+  speed limit confirm every router call by reading it back, and undo the first step if the second one fails.
 
 Builds are signed with the user's existing debug key so updates install over the previous version. The key
 is not in this repository, and `BUILD.md` documents the build chain without any password, key fingerprint or

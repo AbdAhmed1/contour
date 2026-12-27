@@ -35,9 +35,23 @@ public class Tls {
     private byte[] cRandom, sRandom, master;
     private final ByteArrayOutputStream hs = new ByteArrayOutputStream();
 
+    /**
+     * Thrown when the failure happened before the request was written to the socket, so the router
+     * cannot have acted on it. Anything thrown after connect() means the request may have arrived,
+     * and a caller must not retry a write in that case.
+     */
+    public static class NotSent extends Exception {
+        public NotSent(String m) { super(m); }
+    }
+
     public static byte[] exchange(String host, int port, byte[] request,
                                   int version, int suite, int timeout) throws Exception {
-        Tls t = connect(host, port, version, suite, timeout);
+        Tls t;
+        try {
+            t = connect(host, port, version, suite, timeout);
+        } catch (Exception e) {
+            throw new NotSent(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
         try {
             t.write(request);
             return t.readAll(200000);
