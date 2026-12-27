@@ -51,13 +51,7 @@ public class Ui {
         return d;
     }
 
-    public static GradientDrawable gradient(int from, int to, float radiusDp, Context c) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{from, to});
-        d.setCornerRadius(dp(c, radiusDp));
-        return d;
-    }
-
-    public static TextView text(Context c, String s, float sizeSp, int color, boolean bold) {
+        public static TextView text(Context c, String s, float sizeSp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(sizeSp);
@@ -67,41 +61,11 @@ public class Ui {
         return t;
     }
 
-    public static LinearLayout row(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.HORIZONTAL);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        return l;
-    }
-
-    public static LinearLayout col(Context c) {
-        LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.VERTICAL);
-        return l;
-    }
-
-    public static LinearLayout.LayoutParams lp(int w, int h) {
+            public static LinearLayout.LayoutParams lp(int w, int h) {
         return new LinearLayout.LayoutParams(w, h);
     }
 
-    public static LinearLayout.LayoutParams lpw(float weight) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.weight = weight;
-        return p;
-    }
-
-    public static LinearLayout.LayoutParams m(LinearLayout.LayoutParams p, int l, int t, int r, int b) {
-        p.setMargins(l, t, r, b);
-        return p;
-    }
-
-    public static View spacer(Context c, int h) {
-        View v = new View(c);
-        v.setLayoutParams(lp(1, dp(c, h)));
-        return v;
-    }
-
-    /** Small canvas icon set, drawn with strokes so it matches the mockups without drawables. */
+                /** Small canvas icon set, drawn with strokes so it matches the mockups without drawables. */
     public static class Icon extends View {
         public static final int WIFI = 0, PLUG = 1, SPEED = 2, BAN = 3, ROUTER = 4,
                 EYE = 5, EYE_OFF = 6, SUN = 7, CHART = 8, GLOBE = 9, PHONE = 10,

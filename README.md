@@ -14,7 +14,7 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v49 (versionCode 49, versionName 4.9)
+## Current build: v52 (versionCode 52, versionName 5.2)
 
 - The twelve UI fixes agreed in review: tab highlight follows the page, «الماك» label, units after the
   number, tab bar clears the system bar, «سرعة الاستجابة» instead of ping jargon, chart bars proportional
@@ -26,6 +26,18 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   inline where they belong when it is on, and are hidden when it is off.
 - The Wi-Fi "kick" action was removed: the firmware has no deauth/kick operation (9804 = object not found)
   and `LAN_WLAN_ASSOC_DEV` is read-only. Blocking is the only supported way to cut a device off.
+
+### What changed after v49
+
+- **5.0** — the saved router password is encrypted with an Android Keystore key (`CredentialStore`) instead
+  of being stored as plaintext, and `FileShareProvider` refuses anything outside the app's own files
+  directory.
+- **5.1** — values that start with a digit are pinned to left-to-right so RTL cannot put the unit first
+  («10 Mbps», «22 ms»), and the usage chart uses one number format at every axis mark (100 / 50 / 0).
+- **5.2** — the TLS version/cipher the router answers with is negotiated once per host:port and cached for
+  the session (cleared on logout and on a host change) instead of being re-negotiated on every request;
+  tokens, session cookies and RSA signatures are redacted from the diagnostic trace the user can share;
+  dead code removed (`gdprPost`, `rsaHexChunked`, unused view helpers).
 
 Builds are signed with the user's existing debug key so updates install over the previous version. The key
 is not in this repository.

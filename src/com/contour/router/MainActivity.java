@@ -271,38 +271,7 @@ public class MainActivity extends Activity {
     }
 
     /** Round-cornered action with a big legible icon and a one-word caption under it. */
-    private LinearLayout actionPill(int icon, String caption, int color, String desc) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(roundStroke(0xFF141822, 0xFF262C3A, 14, 1, this));
-        b.setPadding(dpx(4), dpx(8), dpx(4), dpx(6));
-        b.setContentDescription(desc);
-        LinearLayout iconWrap = new LinearLayout(this);
-        iconWrap.setGravity(Gravity.CENTER);
-        iconWrap.addView(new Icon(this, icon, color, 24), new LinearLayout.LayoutParams(dpx(24), dpx(24)));
-        b.addView(iconWrap, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(24)));
-        TextView t = text(this, caption, 9.5f, color, false);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dpx(3), 0, 0);
-        b.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        return b;
-    }
-
-    private LinearLayout pillButton(int icon, String label, int color) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.HORIZONTAL);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(roundStroke(0xFF141822, 0xFF262C3A, 12, 1, this));
-        b.setPadding(dpx(10), dpx(7), dpx(10), dpx(7));
-        b.addView(new Icon(this, icon, color, 14), new LinearLayout.LayoutParams(dpx(14), dpx(14)));
-        TextView t = text(this, label, 11.5f, color, false);
-        t.setPadding(dpx(5), 0, 0, 0);
-        b.addView(t, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        return b;
-    }
-
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+            private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     /* ------------------------------------------------------------------ nav */
 
@@ -693,30 +662,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void startMatrixProbe() {
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try { RouterClient.bindToWifi(MainActivity.this); } catch (Throwable ignored) { }
-                String ip = gatewayAddress();
-                if (ip == null || ip.isEmpty()) ip = "192.168.1.1";
-                final String r = HelloProbe.compact(ip, 443);
-                try {
-                    java.io.File dir = getExternalFilesDir(null);
-                    if (dir == null) dir = getFilesDir();
-                    java.io.FileOutputStream fo = new java.io.FileOutputStream(new java.io.File(dir, "matrix.txt"));
-                    fo.write(r.getBytes("UTF-8"));
-                    fo.close();
-                } catch (Throwable ignored) { }
-                ui.post(new Runnable() {
-                    @Override public void run() {
-                        if (matrixView != null) matrixView.setText(r);
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void shareResult() {
+        private void shareResult() {
         StringBuilder sb = new StringBuilder();
         if (!lastDiag.isEmpty()) {
             sb.append(lastDiag).append("\n\n");
@@ -1646,6 +1592,15 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** A value that starts with a digit is one left-to-right run ("22 ms", "10 Mbps"); RTL would flip the unit. */
+    private TextView valueText(TextView t, String value) {
+        if (value != null && value.length() > 0 && Character.isDigit(value.charAt(0))) {
+            t.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            t.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }
+        return t;
+    }
+
     private LinearLayout kvRow(String label, String value) {
         LinearLayout r = hrow();
         r.setPadding(0, dpx(16), 0, dpx(16));
@@ -1654,7 +1609,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
         sp.weight = 1;
         r.addView(s, sp);
-        add(r, text(this, value, 14, TXT, true), WRAP_CONTENT, WRAP_CONTENT);
+        add(r, valueText(text(this, value, 14, TXT, true), value), WRAP_CONTENT, WRAP_CONTENT);
         return r;
     }
 
@@ -2567,7 +2522,7 @@ public class MainActivity extends Activity {
                         if (fs > 0) {
                             String s = "اتبعت " + fs + " · وصل " + fg;
                             if (fl >= 0) s += " · ضاع " + fl + "%";
-                            if (!fav.isEmpty()) s += " · أقل/متوسط/أكبر " + fmn + "/" + fav + "/" + fmx + "\u00A0ms";
+                            if (!fav.isEmpty()) s += " · أقل/متوسط/أكبر " + fmn + "/" + fav + "/" + fmx + " مللي ثانية";
                             summary.setTextColor(fg > 0 ? GREEN : RED);
                             summary.setText(s);
                         } else if (replies.isEmpty()) {
@@ -2689,7 +2644,7 @@ public class MainActivity extends Activity {
         TextView t = text(this, title, 13, MUTED, false);
         t.setGravity(Gravity.RIGHT);
         row.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        TextView v = text(this, value, 14, color, true);
+        TextView v = valueText(text(this, value, 14, color, true), value);
         v.setGravity(Gravity.RIGHT);
         v.setPadding(0, dpx(5), 0, 0);
         row.addView(v, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2830,6 +2785,8 @@ public class MainActivity extends Activity {
         box.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
         final TextView v = text(this, value[0] + " Mbps", 15, TXT, true);
         v.setGravity(Gravity.CENTER);
+        v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        v.setTextDirection(View.TEXT_DIRECTION_LTR);
         LinearLayout minus = circleButton(Icon.MINUS, MUTED);
         minus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { value[0] = Math.max(1, value[0] - 1); v.setText(value[0] + " Mbps"); }
@@ -3002,13 +2959,14 @@ public class MainActivity extends Activity {
             }
             float scale = niceMax(peak);
 
+            /* one format for every mark on the axis: 100 / 50 / 0, never 100 / 50.0 / 0.0 */
+            String axisFormat = scale >= 10f ? "%.0f" : "%.1f";
             for (int k = 0; k <= 2; k++) {
                 float val = scale * k / 2f;
                 float y = plotB - (plotB - plotT) * k / 2f;
                 cv.drawLine(plotL, y, plotR, y, grid);
-                String s = val >= 10 ? String.format(Locale.US, "%.0f", val)
-                        : String.format(Locale.US, "%.1f", val);
-                cv.drawText(s, dp(getContext(), 2), y + dp(getContext(), 3.5f), tp);
+                cv.drawText(String.format(Locale.US, axisFormat, val),
+                        dp(getContext(), 2), y + dp(getContext(), 3.5f), tp);
             }
 
             float slot = (plotR - plotL) / n;

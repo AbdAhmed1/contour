@@ -70,11 +70,52 @@ public class RouterClient {
 
     private static String cut(String v, int n) {
         if (v == null) return "(null)";
-        String t = v.replace("\n", " ").replace("\r", " ").trim();
+        String t = redact(v).replace("\n", " ").replace("\r", " ").trim();
         return t.length() > n ? t.substring(0, n) + "…" : t;
+    }
+
+    /** Tokens, session cookies and RSA signatures never reach a trace the user can share. */
+    static String redact(String s) {
+        if (s == null) return "";
+        String o = s;
+        o = o.replaceAll("(?i)(token\\s*=\\s*\")[^\"]*", "$1***");
+        o = o.replaceAll("(?i)(token=)[0-9A-Za-z]+", "$1***");
+        o = o.replaceAll("(?i)(TokenID:\\s*)\\S+", "$1***");
+        o = o.replaceAll("(?i)(Passwd=)[^&\\s\"]+", "$1***");
+        o = o.replaceAll("(?i)(sign=)[0-9a-fA-F]{8,}", "$1***");
+        o = o.replaceAll("(?i)(\\bh=)[0-9a-fA-F]{8,}", "$1***");
+        o = o.replaceAll("JSESSIONID=[^;}\\s]+", "JSESSIONID=***");
+        return o;
+    }
+
+    /** A value that must not appear at all: keep only its length, for debugging. */
+    private static String mask(String v) {
+        if (v == null) return "(null)";
+        return "***(" + v.length() + ")";
     }
     private static int[] negotiated = null;
     private static String negotiatedKey = "";
+
+    /**
+     * The TLS version/cipher the router answered with, cached per host:port for the session instead of
+     * re-negotiating on every request. Re-read when a probe publishes a new winner, and cleared on
+     * logout or a host change so a reconnect never reuses a stale result.
+     */
+    private int[] suite() {
+        int p = port <= 0 ? 443 : port;
+        String key = host + ":" + p;
+        int[] winner = HelloProbe.WINNER;
+        if (negotiated == null || !key.equals(negotiatedKey) || negotiated != winner) {
+            negotiated = winner;
+            negotiatedKey = key;
+        }
+        return negotiated;
+    }
+
+    private void clearTls() {
+        negotiated = null;
+        negotiatedKey = "";
+    }
     private String lastError = "";
     private static final SecureRandom RNG = new SecureRandom();
 
@@ -182,10 +223,10 @@ public class RouterClient {
 
             stage = "login";
             String u = rsaHex(user);
-            trace.append("user sign raw=").append(cut(u, 40))
-                    .append(" | b64variant=").append(cut(rsaHex(b64(user)), 40)).append("\n");
+            trace.append("user sign=").append(mask(u))
+                    .append(" | b64variant=").append(mask(rsaHex(b64(user)))).append("\n");
             String p = rsaHex(b64(pwd));
-            trace.append("sign len=").append(p.length()).append(" head=").append(cut(p, 40)).append("\n");
+            trace.append("sign=").append(mask(p)).append("\n");
             String body = decryptResp(getSoft("/cgi/login?UserName=" + enc(u) + "&Passwd=" + enc(p)
                     + "&Action=1&LoginStatus=0", "POST", "", false));
             int ret = retOf(body);
@@ -215,11 +256,12 @@ public class RouterClient {
             }
             if (found) token = mt.group(1);
             trace.append("home[").append(lastStatus).append("] len=").append(home.length())
-                    .append(" token=").append(token).append(" wizard=").append(wizard)
-                    .append(" cookies=").append(cookies).append("\n");
+                    .append(" token=").append(mask(token)).append(" wizard=").append(wizard)
+                    .append(" cookies=").append(cookies.isEmpty() ? "{}" : "{" + cookies.size() + "}")
+                    .append("\n");
             if (wizard || "0".equals(token)) {
                 lastError = "الدخول اترفض: الراوتر لسه بيقدّم " + (wizard ? "معالج الإعداد" : "صفحة بدون توكن")
-                        + " (توكن=" + token + ")";
+                        + " (توكن=" + mask(token) + ")";
                 return false;
             }
             try {
@@ -243,6 +285,7 @@ public class RouterClient {
             }
         } catch (Exception ignored) { }
         loggedIn = false;
+        clearTls();
     }
 
     /* --------------------------------------------------------------- commands */
@@ -284,14 +327,6 @@ public class RouterClient {
         trace.append("data /cgi?").append(act).append(" ").append(oid)
                 .append("[").append(lastStatus).append("] ").append(cut(resp, 200)).append("\n");
         return parse(resp);
-    }
-
-    /** This firmware sends data requests encrypted to /cgi_gdpr, signed with h=..&s=seq+len. */
-    private String gdprPost(String plain) throws Exception {
-        String b64 = aesBase64(plain, aesKey, aesIv);
-        String sign = rsaHexChunked("h=" + loginHash + "&s=" + (seq + b64.length()));
-        String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
-        return decryptResp(post("/cgi_gdpr?", body, true));
     }
 
     /* ------------------------------------------------------------------ ops + extras */
@@ -361,7 +396,7 @@ public class RouterClient {
             String b64 = aesBase64(plain, aesKey, aesIv);
             String sign = rsaHex("h=" + loginHash + "&s=" + (seq + b64.length()));
             String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
-            sb.append("TokenID=").append(token).append(" plain: ").append(cut(plain, 110)).append("\n");
+            sb.append("TokenID=").append(mask(token)).append(" plain: ").append(cut(plain, 110)).append("\n");
             byte[] resp = rawBytes("/cgi?" + act, "POST", plain.substring(plain.indexOf('[')), true);
             String first = new String(resp, "ISO-8859-1");
             if (first.contains("404") || first.contains("500")) {
@@ -454,7 +489,7 @@ public class RouterClient {
             String classic = "[IGD_DEV_INFO#0,0,0,0,0,0#0,0,0,0,0,0]0,3\r\nmodelName\r\ndescription\r\nX_TP_IsFD\r\n";
             String body = classic;
             sb.append(show("POST /cgi?1", rawBytes("/cgi?1", "POST", classic, true)));
-            sb.append("cookies=").append(cookies).append("\n");
+            sb.append("cookies=").append(cookies.isEmpty() ? "{}" : "{" + cookies.size() + "}").append("\n");
             sb.append(show("GET /cgi/info", rawBytes("/cgi/info", "GET", null, true)));
             String parm = decryptResp(getSoft("/cgi/getParm", "POST", "", false));
             sb.append("getParm: ").append(cut(parm, 200)).append("\n");
@@ -494,6 +529,7 @@ public class RouterClient {
     }
 
     public void useHost(String ip) {
+        if (!ip.equals(host)) clearTls();
         host = ip;
         https = true;
         port = 443;
@@ -607,7 +643,7 @@ public class RouterClient {
     private byte[] rawBytes(String path, String method, String body, boolean withToken) throws Exception {
         byte[] req = buildRequest(path, method, body, withToken);
         int p = port <= 0 ? 443 : port;
-        int[] suite = HelloProbe.negotiate(host, p);
+        int[] suite = suite();
         int ver = suite == null ? 0x0301 : suite[0];
         int sc = suite == null ? 0x002F : suite[1];
         String firstErr;
@@ -630,11 +666,7 @@ public class RouterClient {
             s = (javax.net.ssl.SSLSocket) f.createSocket();
             s.connect(new java.net.InetSocketAddress(host, port <= 0 ? 443 : port), 7000);
             s.setSoTimeout(12000);
-            String key = host + ":" + (port <= 0 ? 443 : port);
-            if (!key.equals(negotiatedKey)) {
-                negotiated = HelloProbe.negotiate(host, port <= 0 ? 443 : port);
-                negotiatedKey = key;
-            }
+            negotiated = suite();
             boolean pinned = false;
             if (negotiated != null) {
                 String pr = HelloProbe.jssProtocol(negotiated[0]);
@@ -803,20 +835,6 @@ public class RouterClient {
         String hex = m.modPow(exponent, modulus).toString(16);
         while (hex.length() < len * 2) hex = "0" + hex;
         return hex;
-    }
-
-    /** The firmware's jsbn wrapper signs 53-char chunks and pads each to 128 hex chars. */
-    private String rsaHexChunked(String text) {
-        int modBytes = (modulus.bitLength() + 7) / 8;
-        int step = modBytes - 11;
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < text.length(); i += step) {
-            String part = text.substring(i, Math.min(text.length(), i + step));
-            String hex = rsaHex(part);
-            while (hex.length() < modBytes * 2) hex = "0" + hex;
-            out.append(hex);
-        }
-        return out.toString();
     }
 
     private static String b64(String s) throws Exception {

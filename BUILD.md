@@ -1,4 +1,4 @@
-# Contour (com.contour.router) — build notes as of v44
+# Contour (com.contour.router) — build notes as of v52 (versionCode 52, versionName 5.2)
 
 Android app for the WE VN020-F3 (TP-Link TD-W9960 family) router.
 Package `com.contour.router`, app name Contour, Arabic RTL UI.
@@ -41,7 +41,7 @@ $BT/apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:an
 $BT/apksigner verify build/app-signed.apk
 ```
 
-## Signing (must be this keystore so updates install over v44 without an uninstall)
+## Signing (must be this keystore so updates install over the installed build without an uninstall)
 - keystore: `debug.keystore` (attached with this handover, also at `/workspace/orvo/build/debug.keystore`)
 - alias: `androiddebugkey`
 - store password: `android`   key password: `android`
@@ -63,7 +63,7 @@ $BT/apksigner verify build/app-signed.apk
   The phone-side ping in the diagnostics screen uses Android's `/system/bin/ping` and is labelled as such.
 - Lockout: 5 bad logins lock the web login for ~10 minutes. One attempt per user press, never retry automatically.
 
-## Screens as of v44
+## Screens
 Devices (list, per-device speed limit, block with confirm, rename by tapping the row), Block, Network
 (SSID + password with eye toggle, hide SSID, save shows the new credentials card + clipboard), Usage
 (honest "router does not report usage" + DSL line speed + STAT_CFG toggle), Settings (router info,
