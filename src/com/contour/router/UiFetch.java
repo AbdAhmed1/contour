@@ -38,7 +38,7 @@ public class UiFetch {
 
         try {
             String home = r.fetch("/");
-            files.put("/index.htm", home);
+            files.put("/index.htm", RouterClient.redact(home));
             queue.addAll(links(home));
         } catch (Throwable t) {
             failed.add("/ : " + RouterClient.fullErr(t));
@@ -52,6 +52,8 @@ public class UiFetch {
             if (files.containsKey(p) || p.equals("/")) continue;
             try {
                 String c = r.fetch(p);
+                // a page can echo the session token back; the zip is shareable, so scrub it
+                if (p.endsWith(".htm") || p.endsWith(".html")) c = RouterClient.redact(c);
                 files.put(p, c);
                 total += c.length();
                 if (p.endsWith(".js") || p.endsWith(".htm") || p.endsWith(".html")) {

@@ -45,6 +45,11 @@ public class BcTls {
 
     public static String error() { init(); return initError; }
 
+    /**
+     * The router's web UI serves a self-signed certificate and only speaks TLS 1.0/1.1, so there is
+     * no CA chain to validate against and no hostname that can be checked. This is limited to the
+     * router connection; it is not used for anything on the internet.
+     */
     public static X509TrustManager trustAll() {
         return new X509TrustManager() {
             public void checkClientTrusted(X509Certificate[] c, String a) { }

@@ -183,14 +183,19 @@ public class Diag {
                 String k = l.substring(0, c).trim().toLowerCase();
                 if (k.equals("location") || k.equals("set-cookie") || k.equals("server")
                         || k.equals("content-type") || k.equals("content-length")) {
+                    if (k.equals("set-cookie")) {
+                        // the value is a live session cookie: say it was sent, never what it was
+                        sb.append(k).append(": (موجود)\n");
+                        continue;
+                    }
                     String v = l.substring(c + 1).trim();
                     if (v.length() > 120) v = v.substring(0, 120) + "...";
-                    sb.append(k).append(": ").append(v).append("\n");
+                    sb.append(k).append(": ").append(RouterClient.redact(v)).append("\n");
                 }
             }
             String bodyText = b.replaceAll("\\s+", " ").trim();
             if (bodyText.length() > 500) bodyText = bodyText.substring(0, 500) + "...";
-            sb.append("body(").append(b.length()).append("): ").append(bodyText);
+            sb.append("body(").append(b.length()).append("): ").append(RouterClient.redact(bodyText));
             return new Probe("TLS " + method + " " + path, sb.toString());
         } catch (Throwable t) {
             return new Probe("TLS " + method + " " + path, "failed: " + RouterClient.fullErr(t));
@@ -314,7 +319,7 @@ public class Diag {
             if (r.location != null) sb.append("\nLocation: ").append(r.location);
             if (server != null) sb.append("\nServer: ").append(server);
             if (cookie != null) sb.append("\nSet-Cookie: نعم");
-            sb.append("\nbody(").append(body.length()).append("): ").append(head);
+            sb.append("\nbody(").append(body.length()).append("): ").append(RouterClient.redact(head));
             r.summary = sb.toString();
         } catch (Throwable t) {
             String msg = t.getClass().getSimpleName() + ": " + t.getMessage();

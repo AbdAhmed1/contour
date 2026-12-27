@@ -85,6 +85,9 @@ public class RouterClient {
         o = o.replaceAll("(?i)(sign=)[0-9a-fA-F]{8,}", "$1***");
         o = o.replaceAll("(?i)(\\bh=)[0-9a-fA-F]{8,}", "$1***");
         o = o.replaceAll("JSESSIONID=[^;}\\s]+", "JSESSIONID=***");
+        // the Wi-Fi password comes back out of LAN_WLAN replies; it must never reach a shareable text
+        o = o.replaceAll("(?i)(X_TP_PreSharedKey\\s*=\\s*)[^\\r\\n]*", "$1***");
+        o = o.replaceAll("(?i)(\\bWpaPsk\\s*=\\s*)[^\\r\\n]*", "$1***");
         return o;
     }
 
@@ -376,8 +379,8 @@ public class RouterClient {
     public String dataTrace() {
         if (!loggedIn) return "مش داخل، مفيش جلسة";
         StringBuilder sb = new StringBuilder();
-        sb.append("token=").append(token).append(" seq=").append(seq)
-          .append(" cookies=").append(cookies).append("\n");
+        sb.append("token=").append(mask(token)).append(" seq=").append(seq)
+          .append(" cookies=").append(cookies.isEmpty() ? "{}" : "{" + cookies.size() + "}").append("\n");
         sb.append(dtOne("GL LAN_HOST_ENTRY", 5, "LAN_HOST_ENTRY",
                 new String[]{"IPAddress", "MACAddress", "hostName", "Active"}));
         sb.append(dtOne("GL LAN_WLAN", 5, "LAN_WLAN",

@@ -14,7 +14,7 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v52 (versionCode 52, versionName 5.2)
+## Current build: v53 (versionCode 53, versionName 5.3)
 
 - The twelve UI fixes agreed in review: tab highlight follows the page, «الماك» label, units after the
   number, tab bar clears the system bar, «سرعة الاستجابة» instead of ping jargon, chart bars proportional
@@ -34,10 +34,16 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   directory.
 - **5.1** — values that start with a digit are pinned to left-to-right so RTL cannot put the unit first
   («10 Mbps», «22 ms»), and the usage chart uses one number format at every axis mark (100 / 50 / 0).
-- **5.2** — the TLS version/cipher the router answers with is negotiated once per host:port and cached for
-  the session (cleared on logout and on a host change) instead of being re-negotiated on every request;
-  tokens, session cookies and RSA signatures are redacted from the diagnostic trace the user can share;
-  dead code removed (`gdprPost`, `rsaHexChunked`, unused view helpers).
+- **5.2** — the TLS version/cipher the router answers with is negotiated once per host:port and cached for the
+  session (cleared on logout and on a host change) instead of being re-negotiated on every request;
+  response bodies in the diagnostic trace are passed through `redact()`; dead code removed (`gdprPost`,
+  `rsaHexChunked`, unused view helpers).
+- **5.3** — nothing the user can share carries a credential any more. The diagnostic data trace masks the
+  session token and reports cookies as a count instead of their values, `redact()` also masks
+  `X_TP_PreSharedKey` (the Wi-Fi password) in router replies, the diagnostic HTTP header dump says a cookie
+  was set without printing its value, and the router-UI zip stores `index.htm` and the other `.htm` pages
+  with the session token scrubbed.
 
 Builds are signed with the user's existing debug key so updates install over the previous version. The key
-is not in this repository.
+is not in this repository, and `BUILD.md` documents the build chain without any password, key fingerprint or
+local machine path.
