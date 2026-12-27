@@ -1,0 +1,800 @@
+package com.contour.router;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.CookieHandler;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * Client for the TP-Link "Agile" web UI used by the WE VN020-F3 (TD-W9960 family).
+ *
+ * Login:  POST /cgi/getParm  -> ee, nn, seq
+ *         AES-128-CBC of "admin\n<password>" with a random key/iv,
+ *         RSA-512 signature over "key=<k>&iv=<iv>&h=<md5>&s=<seq+len>"
+ *         POST /cgi/login?data=..&sign=..&Action=1&LoginStatus=0&isMobile=1
+ *         GET / -> var token="..."  (sent back as the TokenID header)
+ *
+ * Data:   POST /cgi?<act>   body: [OID#stack#parentStack]index,count\r\nattr=value\r\n...
+ *         acts: 1 get, 2 set, 3 add, 4 del, 5 list, 7 op, 8 cgi
+ */
+public class RouterClient {
+
+    public static final int ACT_GET = 1, ACT_SET = 2, ACT_ADD = 3, ACT_DEL = 4,
+            ACT_LIST = 5, ACT_OP = 7, ACT_CGI = 8;
+
+    public String host = "192.168.1.1";
+    private String password = "";
+    private String token = "0";
+    private long seq = 0;
+    private BigInteger modulus;
+    private BigInteger exponent;
+    private boolean loggedIn = false;
+    private boolean https = false;
+    private int port = 0;
+    private final java.util.LinkedHashMap<String, String> cookies = new java.util.LinkedHashMap<String, String>();
+    private int lastStatus = 0;
+    private String lastLocation = null;
+    private String aesKey = "", aesIv = "", loginHash = "";
+    private StringBuilder trace = new StringBuilder();
+
+    public String getTrace() { return trace.toString(); }
+
+    private static String cut(String v, int n) {
+        if (v == null) return "(null)";
+        String t = v.replace("\n", " ").replace("\r", " ").trim();
+        return t.length() > n ? t.substring(0, n) + "…" : t;
+    }
+    private static int[] negotiated = null;
+    private static String negotiatedKey = "";
+    private String lastError = "";
+    private static final SecureRandom RNG = new SecureRandom();
+
+    public String getLastError() { return lastError; }
+    public boolean isLoggedIn() { return loggedIn; }
+
+    /* ---------------------------------------------------------------- network */
+
+    /** Force every socket in this process onto the Wi-Fi network, not mobile data. */
+    public static void bindToWifi(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    cm.bindProcessToNetwork(n);
+                    return;
+                }
+            }
+            // no active Wi-Fi yet: ask for one
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+            cm.requestNetwork(req, new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    cm.bindProcessToNetwork(network);
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    /* ------------------------------------------------------------------ login */
+
+    public boolean login(String ip, String user, String pwd) {
+        https = true;
+        port = 443;
+        cookies.clear();
+        boolean ok = doLogin(ip, user, pwd);
+        if (ok) return true;
+        if (lastStatus == 0) {
+            // nothing reached the router (connection level), so this is not a password attempt
+            String first = lastError;
+            try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+            cookies.clear();
+            if (doLogin(ip, user, pwd)) return true;
+            lastError = first;
+        }
+        return false;
+    }
+
+    private boolean doLogin(String ip, String user, String pwd) {
+        host = ip;
+        if (user == null || user.trim().isEmpty()) user = "admin";
+        user = user.trim();
+        password = pwd;
+        loggedIn = false;
+        lastError = "";
+        String stage = "getParm";
+        trace = new StringBuilder();
+        try {
+            CookieHandler.setDefault(new CookieManager(null, CookiePolicy.ACCEPT_ALL));
+
+            // pre-check: what does the router serve, and is it locked out?
+            stage = "precheck";
+            try {
+                String page = getSoft("/", "GET", null, false);
+                trace.append("pre /[").append(lastStatus).append("] len=").append(page.length())
+                        .append(" loginPage=").append(page.contains("pc-login") || page.contains("login-password"))
+                        .append(" wizard=").append(page.contains("openWan")).append("\n");
+                trace.append("authTimes=").append(num(page, "authTimes"))
+                        .append(" forbidTime=").append(num(page, "forbidTime")).append("\n");
+            } catch (Throwable t) {
+                trace.append("pre / failed ").append(fullErr(t)).append("\n");
+            }
+            try {
+                String busy = decryptResp(getSoft("/cgi/getBusy", "POST", "", false));
+                trace.append("getBusy[").append(lastStatus).append("] ").append(cut(busy, 140)).append("\n");
+            } catch (Throwable t) {
+                trace.append("getBusy failed ").append(fullErr(t)).append("\n");
+            }
+
+            // classic path only: getParm -> RSA(base64(password)) -> /cgi/login
+            String parm = decryptResp(getSoft("/cgi/getParm?_=" + System.currentTimeMillis(), "POST", "", false));
+            trace.append("getParm[").append(lastStatus).append("] ").append(cut(parm, 300)).append("\n");
+            String nn = grab(parm, "nn", "modulus", "publicKeyModulus", "N");
+            String ee = grab(parm, "ee", "exponent", "publicKeyExponent", "E");
+            String sq = grab(parm, "seq", "sequence");
+            if (sq == null) sq = "0";
+            if (nn == null || ee == null) {
+                lastError = "getParm مردّش المفاتيح: " + cut(parm, 120);
+                return false;
+            }
+            modulus = new BigInteger(nn, 16);
+            exponent = new BigInteger(ee, 16);
+            try { seq = Long.parseLong(sq); } catch (Exception ignored) { seq = 0; }
+            trace.append("nnLen=").append(nn.length()).append(" seq=").append(seq).append("\n");
+
+            String key = rand16();
+            String iv = rand16();
+            aesKey = key;
+            aesIv = iv;
+            loginHash = md5Hex(user + pwd);
+
+            stage = "login";
+            String u = rsaHex(b64(user));
+            String p = rsaHex(b64(pwd));
+            trace.append("sign len=").append(p.length()).append(" head=").append(cut(p, 40)).append("\n");
+            String body = decryptResp(getSoft("/cgi/login?UserName=" + enc(u) + "&Passwd=" + enc(p)
+                    + "&Action=1&LoginStatus=0", "POST", "", false));
+            int ret = retOf(body);
+            trace.append("login[").append(lastStatus).append("] ret=").append(ret)
+                    .append(" ").append(cut(body, 120)).append("\n");
+            if (ret == 71233) {
+                lastError = "الباسورد غلط — اكتب باسورد الأدمن بتاع الراوتر";
+                return false;
+            }
+            if (ret != 0) {
+                lastError = "الراوتر رفض الدخول: " + retMeaning(ret) + " (" + ret + ")";
+                return false;
+            }
+            stage = "token";
+            // pull the session token out of the main page
+            String home = get("/");
+            token = "0";
+            Matcher mt = Pattern.compile("var\\s+token\\s*=\\s*[\"']([^\"']*)[\"']").matcher(home);
+            boolean found = mt.find();
+            if (!found) {
+                mt = Pattern.compile("token\\s*=\\s*[\"']([^\"']*)[\"']").matcher(home);
+                found = mt.find();
+            }
+            if (found) token = mt.group(1);
+            trace.append("home[").append(lastStatus).append("] len=").append(home.length())
+                    .append(" token=").append(token).append(" cookies=").append(cookies).append("\n");
+            if (home.contains("pc-login-password")) {
+                lastError = "الدخول فشل";
+                return false;
+            }
+            loggedIn = true;
+            return true;
+        } catch (Exception ex) {
+            trace.append(stage).append(" ✗ ").append(fullErr(ex)).append("\n");
+            lastError = stage + ": " + shortMsg(ex);
+            return false;
+        }
+    }
+
+    public void logout() {
+        try {
+            if (loggedIn) {
+                String b = "[/cgi/logout#0,0,0,0,0,0#0,0,0,0,0,0]0,0\r\n";
+                post("/cgi?8", b, true);
+            }
+        } catch (Exception ignored) { }
+        loggedIn = false;
+    }
+
+    /* --------------------------------------------------------------- commands */
+
+    public Map<String, String> get(String oid, String stack, String... attrs) throws Exception {
+        List<Map<String, String>> r = run(ACT_GET, oid, stack, null, attrs);
+        return r.isEmpty() ? new LinkedHashMap<String, String>() : r.get(0);
+    }
+
+    public List<Map<String, String>> list(String oid, String... attrs) throws Exception {
+        return run(ACT_LIST, oid, null, null, attrs);
+    }
+
+    public void set(String oid, String stack, String... attrs) throws Exception {
+        run(ACT_SET, oid, stack, null, attrs);
+    }
+
+    public void add(String oid, String parentStack, String... attrs) throws Exception {
+        run(ACT_ADD, oid, null, parentStack, attrs);
+    }
+
+    public void del(String oid, String stack) throws Exception {
+        run(ACT_DEL, oid, stack, null, new String[0]);
+    }
+
+    private List<Map<String, String>> run(int act, String oid, String stack, String pStack, String[] attrs) throws Exception {
+        String st = (stack == null || stack.isEmpty()) ? "0,0,0,0,0,0" : stack;
+        String ps = (pStack == null || pStack.isEmpty()) ? "0,0,0,0,0,0" : pStack;
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        if (attrs != null) {
+            for (String a : attrs) {
+                sb.append(a).append("\r\n");
+                count++;
+            }
+        }
+        String plain = act + "\r\n[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb;
+        String resp = gdprPost(plain);
+        List<Map<String, String>> out = parse(resp);
+        if (out.isEmpty() && !resp.trim().startsWith("[")) {
+            String alt = post("/cgi?" + act, "[" + oid + "#" + st + "#" + ps + "]0," + count + "\r\n" + sb, true);
+            out = parse(alt);
+        }
+        return out;
+    }
+
+    /** This firmware sends data requests encrypted to /cgi_gdpr, signed with h=..&s=seq+len. */
+    private String gdprPost(String plain) throws Exception {
+        String b64 = aesBase64(plain, aesKey, aesIv);
+        String sign = rsaHexChunked("h=" + loginHash + "&s=" + (seq + b64.length()));
+        String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
+        return decryptResp(post("/cgi_gdpr?", body, true));
+    }
+
+    public String dataTrace() {
+        if (!loggedIn) return "مش داخل، مفيش جلسة";
+        StringBuilder sb = new StringBuilder();
+        sb.append("token=").append(token).append(" seq=").append(seq)
+          .append(" cookies=").append(cookies).append("\n");
+        sb.append(dtOne("GL LAN_HOST_ENTRY", 5, "LAN_HOST_ENTRY",
+                new String[]{"IPAddress", "MACAddress", "hostName", "Active"}));
+        sb.append(dtOne("GL LAN_WLAN", 5, "LAN_WLAN",
+                new String[]{"SSID", "X_TP_PreSharedKey", "Enable"}));
+        sb.append(dtOne("GET STAT_CFG", 1, "STAT_CFG", new String[0]));
+        return sb.toString();
+    }
+
+    private String dtOne(String label, int act, String oid, String[] attrs) {
+        StringBuilder sb = new StringBuilder("=== ").append(label).append("\n");
+        try {
+            StringBuilder a = new StringBuilder();
+            int count = 0;
+            for (String x : attrs) { a.append(x).append("\r\n"); count++; }
+            String plain = act + "\r\n[" + oid + "#0,0,0,0,0,0#0,0,0,0,0,0]0," + count + "\r\n" + a;
+            String b64 = aesBase64(plain, aesKey, aesIv);
+            String sign = rsaHex("h=" + loginHash + "&s=" + (seq + b64.length()));
+            String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
+            sb.append("TokenID=").append(token).append(" plain: ").append(cut(plain, 110)).append("\n");
+            byte[] resp = rawBytes("/cgi_gdpr?", "POST", body, true);
+            String all = new String(resp, "ISO-8859-1");
+            int sep = all.indexOf("\r\n\r\n");
+            String head = sep < 0 ? all : all.substring(0, sep);
+            String b = sep < 0 ? "" : all.substring(sep + 4);
+            String[] hl = head.split("\r\n");
+            sb.append(hl.length > 0 ? hl[0] : "(فاضي)").append("\n");
+            sb.append("html=").append(b.trim().startsWith("<")).append(" len=").append(b.length()).append("\n");
+            sb.append(cut(b, 800)).append("\n");
+        } catch (Throwable t) {
+            sb.append("فشل ").append(t.getClass().getSimpleName()).append(": ").append(cut(t.getMessage(), 160)).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** Parses the CGI text reply: "[OID#stack#parent]index,count" headers + attr=value lines. */
+    private List<Map<String, String>> parse(String resp) throws Exception {
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        Map<String, String> cur = null;
+        for (String raw : resp.split("\n")) {
+            String line = raw.replace("\r", "");
+            if (line.isEmpty()) continue;
+            if (line.charAt(0) == '[') {
+                int close = line.indexOf(']');
+                if (close < 0) continue;
+                String inside = line.substring(1, close);
+                if (inside.startsWith("error")) {
+                    String code = line.substring(close + 1).trim();
+                    throw new Exception("الراوتر رفض الطلب (" + code + ")");
+                }
+                String[] parts = inside.split("#");
+                cur = new LinkedHashMap<String, String>();
+                if (parts.length > 1) cur.put("__stack", parts[1]);
+                out.add(cur);
+            } else if (cur != null) {
+                int eq = line.indexOf('=');
+                if (eq > 0) cur.put(line.substring(0, eq), line.substring(eq + 1));
+            }
+        }
+        return out;
+    }
+
+    /* ------------------------------------------------------------------- http */
+
+    private String getSoft(String path, String method, String body, boolean withToken) throws Exception {
+        byte[] resp = rawBytes(path, method, body, withToken);
+        try {
+            return parseHttp(resp);
+        } catch (Exception e) {
+            String all = new String(resp, "ISO-8859-1");
+            int sep = all.indexOf("\r\n\r\n");
+            return sep < 0 ? all : all.substring(sep + 4);
+        }
+    }
+
+    /** One unauthenticated data call: does this httpd serve the API before login? */
+    public String probeOpen() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            cookies.clear();
+            token = "0";
+            String body = "1\r\n[IGD_DEV_INFO#0,0,0,0,0,0#0,0,0,0,0,0]0,3\r\nmodelName\r\ndescription\r\nX_TP_IsFD\r\n";
+            sb.append(show("POST /cgi?1", rawBytes("/cgi?1", "POST", body, true)));
+            sb.append("cookies=").append(cookies).append("\n");
+            sb.append(show("GET /cgi/info", rawBytes("/cgi/info", "GET", null, true)));
+            String parm = decryptResp(getSoft("/cgi/getParm", "POST", "", false));
+            sb.append("getParm: ").append(cut(parm, 200)).append("\n");
+            String nn = grab(parm, "nn");
+            String ee = grab(parm, "ee");
+            String sq = grab(parm, "seq");
+            if (nn != null && ee != null) {
+                modulus = new BigInteger(nn, 16);
+                exponent = new BigInteger(ee, 16);
+                try { seq = Long.parseLong(sq == null ? "0" : sq); } catch (Exception ignored) { seq = 0; }
+                String key = rand16();
+                String iv = rand16();
+                aesKey = key;
+                aesIv = iv;
+                loginHash = md5Hex("admin");
+                String b64 = aesBase64(body, key, iv);
+                String sign = rsaHex("key=" + key + "&iv=" + iv + "&h=" + loginHash + "&s=" + (seq + b64.length()));
+                sb.append(show("POST /cgi_gdpr?", rawBytes("/cgi_gdpr?", "POST",
+                        "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n", true)));
+            }
+        } catch (Throwable t) {
+            sb.append("failed ").append(fullErr(t)).append("\n");
+        }
+        return sb.toString();
+    }
+
+    private static String show(String label, byte[] resp) {
+        String all = new String(resp, java.nio.charset.StandardCharsets.ISO_8859_1);
+        int sep = all.indexOf("\r\n\r\n");
+        String head = sep < 0 ? all : all.substring(0, sep);
+        String body = sep < 0 ? "" : all.substring(sep + 4);
+        String[] lines = head.split("\r\n");
+        StringBuilder sb = new StringBuilder("=== ").append(label).append("\n");
+        sb.append(lines.length > 0 ? lines[0] : "(empty)").append("\n");
+        sb.append("len=").append(body.length()).append(" body: ").append(cut(body, 300)).append("\n");
+        return sb.toString();
+    }
+
+    public void useHost(String ip) {
+        host = ip;
+        https = true;
+        port = 443;
+    }
+
+    public String fetch(String path) throws Exception {
+        return get(path);
+    }
+
+    private String get(String path) throws Exception {
+        if (!https) {
+            HttpURLConnection c = open(path, "GET");
+            return read(c);
+        }
+        String body = raw(path, "GET", null, false);
+        int hops = 0;
+        while (lastLocation != null && hops++ < 4) {
+            String loc = lastLocation;
+            lastLocation = null;
+            if (loc.startsWith("http")) {
+                int i = loc.indexOf('/', loc.indexOf("//") + 2);
+                loc = i < 0 ? "/" : loc.substring(i);
+            }
+            if (loc.isEmpty()) break;
+            body = raw(loc, "GET", null, false);
+        }
+        return body;
+    }
+
+    private String post(String path, String body, boolean withToken) throws Exception {
+        if (https) return raw(path, "POST", body, withToken);
+        HttpURLConnection c = open(path, "POST");
+        if (withToken) c.setRequestProperty("TokenID", token);
+        c.setRequestProperty("Content-Type", "text/plain");
+        c.setDoOutput(true);
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        c.setFixedLengthStreamingMode(bytes.length);
+        OutputStream os = c.getOutputStream();
+        os.write(bytes);
+        os.flush();
+        os.close();
+        return read(c);
+    }
+
+    private HttpURLConnection open(String path, String method) throws Exception {
+        URL u = new URL("http://" + host + path);
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setRequestMethod(method);
+        c.setConnectTimeout(6000);
+        c.setReadTimeout(9000);
+        c.setRequestProperty("Referer", "http://" + host + "/");
+        c.setRequestProperty("Accept", "*/*");
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) OrvoRouter/1.0");
+        c.setInstanceFollowRedirects(true);
+        return c;
+    }
+
+    private String read(HttpURLConnection c) throws Exception {
+        int code = c.getResponseCode();
+        InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        if (is != null) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            is.close();
+        }
+        c.disconnect();
+        if (code >= 500) throw new Exception("خطأ من الراوتر " + code);
+        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    /* ----------------------------------------------------------------- raw TLS (BouncyCastle) */
+
+    private byte[] buildRequest(String path, String method, String body, boolean withToken) throws Exception {
+        byte[] bodyBytes = body == null ? new byte[0] : body.getBytes("UTF-8");
+        StringBuilder req = new StringBuilder();
+        req.append(method).append(" ").append(path).append(" HTTP/1.1\r\n");
+        req.append("Host: ").append(host).append("\r\n");
+        req.append("Connection: close\r\n");
+        req.append("Referer: https://").append(host).append("/\r\n");
+        req.append("Accept: */*\r\n");
+        req.append("User-Agent: Mozilla/5.0 (Linux; Android 13) Contour/1.2\r\n");
+        if (withToken) req.append("TokenID: ").append(token).append("\r\n");
+        if (!cookies.isEmpty()) {
+            StringBuilder ck = new StringBuilder();
+            for (java.util.Map.Entry<String, String> e : cookies.entrySet()) {
+                if (ck.length() > 0) ck.append("; ");
+                ck.append(e.getKey()).append("=").append(e.getValue());
+            }
+            req.append("Cookie: ").append(ck).append("\r\n");
+        }
+        if (body != null) {
+            req.append("Content-Type: text/plain\r\n");
+            req.append("Content-Length: ").append(bodyBytes.length).append("\r\n");
+        }
+        req.append("\r\n");
+        byte[] head = req.toString().getBytes("UTF-8");
+        if (body == null) return head;
+        byte[] all = new byte[head.length + bodyBytes.length];
+        System.arraycopy(head, 0, all, 0, head.length);
+        System.arraycopy(bodyBytes, 0, all, head.length, bodyBytes.length);
+        return all;
+    }
+
+    private String raw(String path, String method, String body, boolean withToken) throws Exception {
+        return parseHttp(rawBytes(path, method, body, withToken));
+    }
+
+    /** Own TLS 1.0 stack first (no cipher policy, no minimum key size), BouncyCastle as fallback. */
+    private byte[] rawBytes(String path, String method, String body, boolean withToken) throws Exception {
+        byte[] req = buildRequest(path, method, body, withToken);
+        int p = port <= 0 ? 443 : port;
+        int[] suite = HelloProbe.negotiate(host, p);
+        int ver = suite == null ? 0x0301 : suite[0];
+        int sc = suite == null ? 0x002F : suite[1];
+        String firstErr;
+        try {
+            return Tls.exchange(host, p, req, ver, sc, 9000);
+        } catch (Throwable t) {
+            firstErr = t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+        try {
+            return bcExchange(req);
+        } catch (Throwable t) {
+            throw new Exception("TLS(" + firstErr + ") BC(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")");
+        }
+    }
+
+    private byte[] bcExchange(byte[] req) throws Exception {
+        javax.net.ssl.SSLSocket s = null;
+        try {
+            javax.net.ssl.SSLSocketFactory f = BcTls.factory();
+            s = (javax.net.ssl.SSLSocket) f.createSocket();
+            s.connect(new java.net.InetSocketAddress(host, port <= 0 ? 443 : port), 7000);
+            s.setSoTimeout(12000);
+            String key = host + ":" + (port <= 0 ? 443 : port);
+            if (!key.equals(negotiatedKey)) {
+                negotiated = HelloProbe.negotiate(host, port <= 0 ? 443 : port);
+                negotiatedKey = key;
+            }
+            boolean pinned = false;
+            if (negotiated != null) {
+                String pr = HelloProbe.jssProtocol(negotiated[0]);
+                String c = HelloProbe.jssCipher(negotiated[1]);
+                try {
+                    s.setEnabledProtocols(new String[]{pr});
+                    if (c != null) s.setEnabledCipherSuites(new String[]{c});
+                    pinned = true;
+                } catch (Throwable ignored) { }
+            }
+            if (!pinned) {
+                try {
+                    s.setEnabledProtocols(new String[]{"TLSv1"});
+                    s.setEnabledCipherSuites(new String[]{
+                            "TLS_RSA_WITH_AES_128_CBC_SHA",
+                            "TLS_RSA_WITH_AES_256_CBC_SHA"});
+                } catch (Throwable t) {
+                    s.setEnabledProtocols(BcTls.oldProtocols(s));
+                    try { s.setEnabledCipherSuites(s.getSupportedCipherSuites()); } catch (Throwable ignored) { }
+                }
+            }
+            s.startHandshake();
+            java.io.OutputStream os = s.getOutputStream();
+            os.write(req);
+            os.flush();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = s.getInputStream().read(buf)) > 0) bos.write(buf, 0, n);
+            return bos.toByteArray();
+        } finally {
+            try { if (s != null) s.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private String parseHttp(byte[] data) throws Exception {
+        String all = new String(data, "ISO-8859-1");
+        int sep = all.indexOf("\r\n\r\n");
+        String head = sep < 0 ? all : all.substring(0, sep);
+        String body = sep < 0 ? "" : all.substring(sep + 4);
+        String[] lines = head.split("\r\n");
+        int code = 0;
+        if (lines.length > 0) {
+            String[] parts = lines[0].split(" ");
+            if (parts.length > 1) {
+                try { code = Integer.parseInt(parts[1]); } catch (Exception ignored) { }
+            }
+        }
+        lastStatus = code;
+        lastLocation = null;
+        boolean chunked = false;
+        int len = -1;
+        for (int i = 1; i < lines.length; i++) {
+            String l = lines[i];
+            int c = l.indexOf(':');
+            if (c <= 0) continue;
+            String k = l.substring(0, c).trim().toLowerCase();
+            String v = l.substring(c + 1).trim();
+            if (k.equals("set-cookie")) {
+                int semi = v.indexOf(';');
+                String kv = semi > 0 ? v.substring(0, semi) : v;
+                int eq = kv.indexOf('=');
+                if (eq > 0) {
+                    String name = kv.substring(0, eq).trim();
+                    String val = kv.substring(eq + 1).trim();
+                    if (val.isEmpty() || val.equalsIgnoreCase("deleted") || val.equalsIgnoreCase("null")) {
+                        cookies.remove(name);
+                    } else {
+                        cookies.put(name, val);
+                    }
+                }
+            } else if (k.equals("transfer-encoding") && v.toLowerCase().contains("chunked")) {
+                chunked = true;
+            } else if (k.equals("content-length")) {
+                try { len = Integer.parseInt(v.trim()); } catch (Exception ignored) { }
+            } else if (k.equals("location")) {
+                lastLocation = v;
+            }
+        }
+        if (chunked) body = dechunk(body);
+        else if (len >= 0 && body.length() > len) body = body.substring(0, len);
+        if (code >= 500) throw new Exception("خطأ من الراوتر " + code);
+        return body;
+    }
+
+    private static String dechunk(String s) {
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        while (i < s.length()) {
+            int eol = s.indexOf("\r\n", i);
+            if (eol < 0) break;
+            String sizeHex = s.substring(i, eol).trim();
+            int size;
+            try { size = Integer.parseInt(sizeHex, 16); } catch (Exception e) { break; }
+            if (size == 0) break;
+            int start = eol + 2;
+            int end = Math.min(start + size, s.length());
+            out.append(s, start, end);
+            i = end + 2;
+        }
+        return out.toString();
+    }
+
+    /* ----------------------------------------------------------------- crypto */
+
+    private static String rand16() {
+        StringBuilder sb = new StringBuilder();
+        String digits = "0123456789";
+        for (int i = 0; i < 16; i++) sb.append(digits.charAt(RNG.nextInt(10)));
+        return sb.toString();
+    }
+
+    private static String md5Hex(String s) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("MD5");
+        byte[] d = md.digest(s.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        for (byte b : d) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
+    /** gdpr responses come back AES-encrypted base64; fall back to the raw text when it is not. */
+    private String decryptResp(String body) {
+        if (body == null) return "";
+        String t = body.trim();
+        if (t.isEmpty() || t.startsWith("[") || t.startsWith("var ") || t.contains("$.ret")) return body;
+        try {
+            byte[] raw = android.util.Base64.decode(t, android.util.Base64.NO_WRAP);
+            Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+            c.init(Cipher.DECRYPT_MODE,
+                    new SecretKeySpec(aesKey.getBytes(StandardCharsets.UTF_8), "AES"),
+                    new IvParameterSpec(aesIv.getBytes(StandardCharsets.UTF_8)));
+            String out = new String(c.doFinal(raw), StandardCharsets.UTF_8);
+            return out;
+        } catch (Throwable t2) {
+            return body;
+        }
+    }
+
+    private static String aesBase64(String plain, String key, String iv) throws Exception {
+        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        c.init(Cipher.ENCRYPT_MODE,
+                new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES"),
+                new IvParameterSpec(iv.getBytes(StandardCharsets.UTF_8)));
+        return android.util.Base64.encodeToString(c.doFinal(plain.getBytes(StandardCharsets.UTF_8)),
+                android.util.Base64.NO_WRAP);
+    }
+
+    /** PKCS#1 v1.5 (type 2) RSA encryption, hex output, like the router's jsbn code. */
+    private String rsaHex(String text) {
+        byte[] msg = text.getBytes(StandardCharsets.UTF_8);
+        int len = (modulus.bitLength() + 7) / 8;
+        byte[] block = new byte[len];
+        int padLen = len - msg.length - 3;
+        if (padLen < 8) throw new IllegalStateException("نص التوقيع طويل");
+        block[0] = 0;
+        block[1] = 2;
+        for (int i = 0; i < padLen; i++) {
+            int b;
+            do { b = RNG.nextInt(256); } while (b == 0);
+            block[2 + i] = (byte) b;
+        }
+        block[2 + padLen] = 0;
+        System.arraycopy(msg, 0, block, 3 + padLen, msg.length);
+        BigInteger m = new BigInteger(1, block);
+        String hex = m.modPow(exponent, modulus).toString(16);
+        while (hex.length() < len * 2) hex = "0" + hex;
+        return hex;
+    }
+
+    /** The firmware's jsbn wrapper signs 53-char chunks and pads each to 128 hex chars. */
+    private String rsaHexChunked(String text) {
+        int modBytes = (modulus.bitLength() + 7) / 8;
+        int step = modBytes - 11;
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); i += step) {
+            String part = text.substring(i, Math.min(text.length(), i + step));
+            String hex = rsaHex(part);
+            while (hex.length() < modBytes * 2) hex = "0" + hex;
+            out.append(hex);
+        }
+        return out.toString();
+    }
+
+    private static String b64(String s) throws Exception {
+        return android.util.Base64.encodeToString(s.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+    }
+
+    private static int retOf(String body) {
+        if (body == null) return -1;
+        Matcher m = Pattern.compile("\\$\\.ret\\s*=\\s*(-?\\d+)").matcher(body);
+        if (m.find()) {
+            try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
+        }
+        return body.trim().isEmpty() ? 0 : -1;
+    }
+
+    public static String retMeaning(int ret) {
+        switch (ret) {
+            case 0: return "تم";
+            case 71233: return "باسورد غلط";
+            case 71234: return "الراوتر رفض صيغة الطلب (WEB_ARG)";
+            case 71017: return "صيغة بيانات غير صحيحة";
+            default: return "كود " + ret;
+        }
+    }
+
+    private static String num(String text, String key) {
+        if (text == null) return "?";
+        Matcher m = Pattern.compile(key + "\\s*[=:]\\s*[\"']?(\\d+)").matcher(text);
+        return m.find() ? m.group(1) : "-";
+    }
+
+    private static String grab(String text, String... keys) {
+        for (String k : keys) {
+            Matcher m = Pattern.compile("var\\s+" + k + "\\s*=\\s*[\"']?([0-9a-fA-F]+)").matcher(text);
+            if (m.find()) return m.group(1);
+        }
+        for (String k : keys) {
+            Matcher m = Pattern.compile("[\"']?" + k + "[\"']?\\s*[:=]\\s*[\"']?([0-9a-fA-F]+)")
+                    .matcher(text);
+            if (m.find()) return m.group(1);
+        }
+        return null;
+    }
+
+    private static String enc(String s) throws Exception {
+        return URLEncoder.encode(s, "UTF-8");
+    }
+
+    static String fullErr(Throwable t) {
+        StringBuilder sb = new StringBuilder(t.getClass().getSimpleName());
+        if (t.getMessage() != null) sb.append(": ").append(t.getMessage());
+        StackTraceElement[] st = t.getStackTrace();
+        for (int i = 0; i < st.length && i < 2; i++) {
+            sb.append(" @").append(st[i].getClassName());
+            sb.append(".").append(st[i].getMethodName()).append(":").append(st[i].getLineNumber());
+        }
+        return sb.toString();
+    }
+
+    private static String shortMsg(Exception e) {
+        String m = e.getMessage();
+        if (m == null) m = e.getClass().getSimpleName();
+        if (m.contains("Failed to connect") || m.contains("Connection refused") || m.contains("timeout")
+                || m.contains("ETIMEDOUT") || m.contains("ECONNREFUSED"))
+            return "مش قادر أوصل للراوتر. اتأكد إنك على الواي فاي بتاعه.";
+        return m;
+    }
+}
