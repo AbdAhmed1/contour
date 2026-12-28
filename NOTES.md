@@ -58,3 +58,31 @@ Wi-Fi "kick" action because the firmware does not support it.
 
 `BUILD.md` has the exact commands. Signing key is not in this repo; builds must be signed with the same
 keystore the user already installs over (alias `androiddebugkey`), or Android refuses the update.
+
+## v57 (versionCode 57, versionName 5.7) — owner dashboard, quotas, guest QR
+
+Screens: لوحة المالك (home tab), تفاصيل جهاز, شيت كوتة الجهاز/الشهر, ضيف جديد بكود QR,
+التنبيهات, and the guest-side إذن ضيف view. Nav is four tabs: الرئيسية، الاستهلاك، الأجهزة،
+الإعدادات. الحظر moved under الأجهزة, الشبكة and ضيف جديد live in الإعدادات.
+
+Rules picked where the brief was open (local-only, no cloud, no account):
+
+- Period: a calendar month, reset on the 1st. Changing a quota mid-month keeps the usage counted
+  and only recalculates what is left.
+- Usage is measured on this phone only, with Android's NetworkStatsManager (Wi-Fi, this month),
+  behind the «الوصول للاستخدام» permission. The router reports no per-device byte counters
+  (see BUILD.md), so other devices show «مش متقاس» rather than an invented number, and a device
+  quota for them is stored and shown but cannot fire on its own. Quotas and alerts are enforced
+  only where a measurement exists.
+- A quota's 100% action: تنبيه فقط / تقليل السرعة (a TC_RULE at the chosen Mbps) / قطع النت
+  (the existing MAC block). The router action is applied when the owner saves the quota.
+- Guest invite: one QR carrying waslatbayti://invite/1.<payload>.<hmac>. The payload holds the
+  Wi-Fi SSID and password plus the expiry, quota, speed cap and device count, so a guest with the
+  app joins the network and sees what is left; the signature is an HMAC with a secret kept in the
+  owner's install, so only the owner's app can verify it (the guest view says so).
+  A guest without the app gets plain Wi-Fi and sees nothing — the QR opens the app.
+- Revoking an invite cannot reach the guest's phone (no server), and the Wi-Fi password stays with
+  them, so revoke marks the token dead and then asks the owner to pick the guest's device and
+  block it at the router by MAC. Changing the Wi-Fi password is offered as the fallback.
+- The QR is drawn in-app from the token with the MIT-licensed Nayuki QR generator
+  (src/io/nayuki/qrcodegen, one getSize() accessor added). No placeholder image.

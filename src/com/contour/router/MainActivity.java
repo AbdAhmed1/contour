@@ -2,11 +2,21 @@ package com.contour.router;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.app.AppOpsManager;
+import android.app.usage.NetworkStats;
+import android.app.usage.NetworkStatsManager;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiNetworkSpecifier;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -42,7 +52,8 @@ public class MainActivity extends Activity {
     private final RouterClient router = new RouterClient();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private FrameLayout root, content, overlay;
+    private FrameLayout root, content;
+    FrameLayout overlay;
     private LinearLayout nav;
     private int navInset = 0;
     private int tab = 0;
@@ -51,7 +62,7 @@ public class MainActivity extends Activity {
     private boolean devMode = false;
 
     private String modelName = "VN020-F3";
-    private String ssid = "", psk = "", hiddenSsid = "0";
+    String ssid = "", psk = "", hiddenSsid = "0";
     private String beaconType = "11i", wpaAuth = "PSKAuthentication", wpaEnc = "AESEncryption";
     private String wlanStack = "0,0,0,0,0,0";
     private boolean wlanLoaded = false;
@@ -74,14 +85,19 @@ public class MainActivity extends Activity {
 
     /* Replaced whole, never edited in place: a background thread builds the next version while the
        UI thread reads the current one, so a reader can never see a half-filled list. */
-    private volatile List<Host> hosts = new ArrayList<Host>();
+    volatile List<Host> hosts = new ArrayList<Host>();
     private volatile List<Host> blocked = new ArrayList<Host>();
-    private volatile Map<String, int[]> limits = new HashMap<String, int[]>();
+    volatile Map<String, int[]> limits = new HashMap<String, int[]>();
     private final Object dataLock = new Object();
     /* One live poll per screen: re-entering a tab cancels the old one instead of stacking a second. */
     private Runnable devicesLoop, usageLoop;
     private String filter = "";
     private SharedPreferences prefs;
+    /* v57: usage, quotas and invites live on this phone only. */
+    UsageStore usage;
+    boolean usageAccess = false;
+    String guestName = "ضيف";
+    long guestMinutes = 60, guestQuota = 1073741824L, guestSpeed = 0;
     private TextView matrixView;
     private String lastDiag = "";
 
@@ -98,6 +114,8 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         prefs = getSharedPreferences("contour", MODE_PRIVATE);
         devMode = prefs.getBoolean("dev", false);
+        usage = UsageStore.load(this);
+        usageAccess = hasUsageAccess();
 
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
@@ -140,6 +158,9 @@ public class MainActivity extends Activity {
         rebuildNav();
         try {
             showConnect();
+            ui.post(new Runnable() {
+                @Override public void run() { handleInviteIntent(getIntent()); }
+            });
         } catch (Throwable t) {
             TextView err = text(this, "خطأ في البناء: " + t, 13, RED, false);
             err.setPadding(dpx(16), dpx(40), dpx(16), dpx(16));
@@ -156,26 +177,26 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private int dpx(float v) { return dp(this, v); }
+    int dpx(float v) { return dp(this, v); }
 
     /* ------------------------------------------------------------------ layout helpers */
 
-    private LinearLayout hrow() {
+    LinearLayout hrow() {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         return r;
     }
 
-    private void add(LinearLayout p, View v, int w, int h) { add(p, v, w, h, 0); }
+    void add(LinearLayout p, View v, int w, int h) { add(p, v, w, h, 0); }
 
-    private void add(LinearLayout p, View v, int w, int h, int topMargin) {
+    void add(LinearLayout p, View v, int w, int h, int topMargin) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
         lp.topMargin = topMargin;
         p.addView(v, lp);
     }
 
-    private LinearLayout body(boolean scroll) {
+    LinearLayout body(boolean scroll) {
         content.removeAllViews();
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -193,7 +214,7 @@ public class MainActivity extends Activity {
         return body;
     }
 
-    private LinearLayout header(String t, String count) {
+    LinearLayout header(String t, String count) {
         LinearLayout r = hrow();
         TextView title = text(this, t, 24, TXT, true);
         add(r, title, WRAP_CONTENT, WRAP_CONTENT);
@@ -213,7 +234,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private LinearLayout sectionRow(String label, String count) {
+    LinearLayout sectionRow(String label, String count) {
         LinearLayout r = hrow();
         r.setPadding(0, dpx(16), 0, dpx(8));
         add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
@@ -232,7 +253,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private LinearLayout cardBox() {
+    LinearLayout cardBox() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
@@ -240,7 +261,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private EditText field(String value, boolean password) {
+    EditText field(String value, boolean password) {
         EditText e = new EditText(this);
         e.setText(value);
         e.setTextSize(15);
@@ -255,7 +276,7 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private TextView bigButton(String s) {
+    TextView bigButton(String s) {
         TextView b = text(this, s, 15, 0xFFFFFFFF, true);
         b.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -266,7 +287,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private LinearLayout circleButton(int icon, int color) {
+    LinearLayout circleButton(int icon, int color) {
         LinearLayout b = new LinearLayout(this);
         b.setGravity(Gravity.CENTER);
         b.setBackground(circle(0xFF1A1F2B, this));
@@ -275,14 +296,14 @@ public class MainActivity extends Activity {
     }
 
     /** Round-cornered action with a big legible icon and a one-word caption under it. */
-            private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+            void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     /* ------------------------------------------------------------------ nav */
 
     private void rebuildNav() {
         nav.removeAllViews();
-        String[] labels = {"الأجهزة", "الحظر", "الشبكة", "الاستهلاك", "الإعدادات"};
-        int[] icons = {Icon.PHONE, Icon.BAN, Icon.GLOBE, Icon.CHART, Icon.SUN};
+        String[] labels = {"الرئيسية", "الاستهلاك", "الأجهزة", "الإعدادات"};
+        int[] icons = {Icon.HOME, Icon.CHART, Icon.PHONE, Icon.SUN};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             int color = i == tab ? ACCENT : MUTED;
@@ -309,16 +330,15 @@ public class MainActivity extends Activity {
         tab = idx;
         rebuildNav();
         switch (idx) {
-            case 0: showDevices(); break;
-            case 1: showBlock(); break;
-            case 2: showNetwork(); break;
-            case 3: showUsage(); break;
+            case 0: showOwnerDashboard(); break;
+            case 1: showUsage(); break;
+            case 2: showDevices(); break;
             default: showSettings(); break;
         }
     }
 
     /** Marks which tab the page belongs to, so the bar can never disagree with the page. */
-    private void markTab(int idx) {
+    void markTab(int idx) {
         tab = idx;
         rebuildNav();
     }
@@ -366,7 +386,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private void setNavVisible(boolean v) {
+    void setNavVisible(boolean v) {
         nav.setVisibility(v ? View.VISIBLE : View.GONE);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
         p.bottomMargin = v ? dpx(68) + navInset : 0;
@@ -641,7 +661,7 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ diag */
 
     private void showDiag(final String ip, String errMsg) {
-        markTab(4);
+        markTab(3);
         LinearLayout page = body(false);
         add(page, header("تشخيص", null), MATCH_PARENT, WRAP_CONTENT);
 
@@ -1083,7 +1103,7 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ devices */
 
     private void showDevices() {
-        markTab(0);
+        markTab(2);
         final LinearLayout col = body(true);
         add(col, header("الأجهزة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
 
@@ -1113,19 +1133,37 @@ public class MainActivity extends Activity {
         hint.setGravity(Gravity.RIGHT);
         add(col, hint, MATCH_PARENT, WRAP_CONTENT, dpx(4));
 
+        LinearLayout blockedRow = hrow();
+        blockedRow.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+        blockedRow.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        blockedRow.addView(new Icon(this, Icon.BAN, RED, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
+        TextView bl = text(this, "الأجهزة المحظورة", 15, TXT, true);
+        LinearLayout.LayoutParams bllp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        bllp.weight = 1;
+        bllp.setMargins(dpx(10), 0, 0, 0);
+        blockedRow.addView(bl, bllp);
+        blockedRow.addView(text(this, String.valueOf(blocked.size()), 13, MUTED, false),
+                new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        blockedRow.addView(text(this, "‹", 24, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        blockedRow.setClickable(true);
+        blockedRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showBlock(); }
+        });
+        add(col, blockedRow, MATCH_PARENT, dpx(48), dpx(10));
+
         fillDevices(col);
 
         if (devicesLoop != null) ui.removeCallbacks(devicesLoop);
         devicesLoop = new Runnable() {
             @Override public void run() {
-                if (!connected || tab != 0) { devicesLoop = null; return; }
+                if (!connected || tab != 2) { devicesLoop = null; return; }
                 new Thread(new Runnable() {
                     @Override public void run() {
                         try {
                             loadHosts();
                             loadLimits();
                             ui.post(new Runnable() {
-                                @Override public void run() { if (connected && tab == 0) fillDevices(col); }
+                                @Override public void run() { if (connected && tab == 2) fillDevices(col); }
                             });
                         } catch (Throwable t) { sessionLostFromBg(); }
                     }
@@ -1137,7 +1175,7 @@ public class MainActivity extends Activity {
     }
 
     private void fillDevices(LinearLayout col) {
-        while (col.getChildCount() > 3) col.removeViewAt(col.getChildCount() - 1);
+        while (col.getChildCount() > 4) col.removeViewAt(col.getChildCount() - 1);
         List<Host> wifi = new ArrayList<Host>();
         List<Host> wire = new ArrayList<Host>();
         for (Host h : hosts) {
@@ -1200,7 +1238,7 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------------ block */
 
-    private void blockHost(final Host h) {
+    void blockHost(final Host h) {
         confirm("حظر دائم — " + h.name, "الحظر ده دائم، مش مؤقت: الجهاز هيتقطع عن النت خالص لحد ما تلغيه بنفسك من تاب الحظر. باقي الأجهزة مش هتتأثر.",
                 "احظر دائم", new Runnable() {
             @Override public void run() { doBlock(h); }
@@ -1251,7 +1289,7 @@ public class MainActivity extends Activity {
     }
 
     private void showBlock() {
-        markTab(1);
+        markTab(2);
         LinearLayout col = body(true);
         add(col, header("الحظر", blocked.size() + " محظورة"), MATCH_PARENT, WRAP_CONTENT);
 
@@ -1463,7 +1501,7 @@ public class MainActivity extends Activity {
         add(col, save, MATCH_PARENT, dpx(54), dpx(24));
     }
 
-    private TextView label(String s) {
+    TextView label(String s) {
         TextView t = text(this, s, 13f, MUTED, false);
         t.setGravity(Gravity.RIGHT);
         return t;
@@ -1472,19 +1510,19 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ usage */
 
     private void showUsage() {
-        markTab(3);
+        markTab(1);
         final LinearLayout col = body(true);
         renderUsage(col);
         if (usageLoop != null) ui.removeCallbacks(usageLoop);
         usageLoop = new Runnable() {
             @Override public void run() {
-                if (!connected || tab != 3) { usageLoop = null; return; }
+                if (!connected || tab != 1) { usageLoop = null; return; }
                 new Thread(new Runnable() {
                     @Override public void run() {
                         loadUsage();
                         ui.post(new Runnable() {
                             @Override public void run() {
-                                if (connected && tab == 3) { col.removeAllViews(); renderUsage(col); }
+                                if (connected && tab == 1) { col.removeAllViews(); renderUsage(col); }
                             }
                         });
                     }
@@ -1720,7 +1758,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private View divider() {
+    View divider() {
         View v = new View(this);
         v.setBackgroundColor(0xFF1A1F2B);
         return v;
@@ -1735,7 +1773,7 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ settings */
 
     private void showSettings() {
-        markTab(4);
+        markTab(3);
         LinearLayout col = body(true);
         add(col, header("الإعدادات", null), MATCH_PARENT, WRAP_CONTENT);
 
@@ -1769,6 +1807,25 @@ public class MainActivity extends Activity {
             });
             add(toolsCard, lgRow, MATCH_PARENT, WRAP_CONTENT);
         }
+        add(toolsCard, divider(), MATCH_PARENT, 1);
+        LinearLayout netRow = infoRow("الشبكة والواي فاي", ssid.isEmpty() ? "افتح" : ssid, ACCENT);
+        netRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showNetwork(); }
+        });
+        add(toolsCard, netRow, MATCH_PARENT, WRAP_CONTENT);
+        add(toolsCard, divider(), MATCH_PARENT, 1);
+        LinearLayout alRow = infoRow("التنبيهات", usage.unreadAlerts() > 0 ? usage.unreadAlerts() + " جديد" : "مفيش",
+                usage.unreadAlerts() > 0 ? 0xFFF0B429 : MUTED);
+        alRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAlerts(); }
+        });
+        add(toolsCard, alRow, MATCH_PARENT, WRAP_CONTENT);
+        add(toolsCard, divider(), MATCH_PARENT, 1);
+        LinearLayout guestRowS = infoRow("ضيف جديد بكود QR", "افتح", ACCENT);
+        guestRowS.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showGuest(); }
+        });
+        add(toolsCard, guestRowS, MATCH_PARENT, WRAP_CONTENT);
         add(col, toolsCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         /* the developer switch itself: one switch, technical items appear inline where they belong */
@@ -2317,7 +2374,7 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------------ wifi saved card */
 
-    private void setClip(String text) {
+    void setClip(String text) {
         android.content.ClipboardManager cm =
                 (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("contour", text));
@@ -2449,7 +2506,7 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ network diagnostics */
 
     private void showNetDiag() {
-        markTab(2);
+        markTab(3);
         final LinearLayout page = body(true);
         add(page, header("تشخيص الشبكة", null), MATCH_PARENT, WRAP_CONTENT);
 
@@ -2781,7 +2838,7 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------------ speed sheet */
 
-    private void openSpeedSheet(final Host h) {
+    void openSpeedSheet(final Host h) {
         overlay.removeAllViews();
         overlay.setVisibility(View.VISIBLE);
 
@@ -2975,6 +3032,261 @@ public class MainActivity extends Activity {
             }
             throw e;
         }
+    }
+
+    /* ------------------------------------------------------------------ v57: usage, quota, guest */
+
+    FrameLayout overlay() { return overlay; }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleInviteIntent(intent);
+    }
+
+    /** A scanned invite opens the app on waslatbayti://invite/... and lands on the guest view. */
+    private void handleInviteIntent(Intent in) {
+        if (in == null || in.getData() == null) return;
+        String u = in.getData().toString();
+        if (u == null || !u.startsWith(Invite.PREFIX)) return;
+        Invite inv = Invite.parse(this, u);
+        if (!inv.error.isEmpty()) { toast(inv.error); return; }
+        showInvite(inv);
+    }
+
+    void showOwnerDashboard() {
+        markTab(0);
+        if (connected) measureUsage();
+        new Screens(this).ownerDashboard();
+    }
+
+    void showDeviceDetail(Host h) { new Screens(this).deviceDetail(h); }
+    void showGuest() { new Screens(this).guest(); }
+    void showAlerts() { new Screens(this).alerts(); }
+    void showInvite(Invite in) { new Screens(this).inviteView(in); }
+
+    void openQuotaSheet(String key, String title, Host h) {
+        new Screens(this).quotaSheet(key, title, h);
+    }
+
+    void openDeviceByMac(String mac) {
+        for (Host h : hosts) {
+            if (h.mac != null && h.mac.equalsIgnoreCase(mac)) { showDeviceDetail(h); return; }
+        }
+        toast("الجهاز مش متصل دلوقتي");
+    }
+
+    String nameForMac(String mac) {
+        for (Host h : hosts) {
+            if (h.mac != null && h.mac.equalsIgnoreCase(mac)) return h.name;
+        }
+        return mac == null ? "جهاز" : mac;
+    }
+
+    /* ------------------------------------------------------------------ measurement */
+
+    boolean hasUsageAccess() {
+        try {
+            AppOpsManager ops = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    void openUsageAccess() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        } catch (Throwable t) {
+            toast("افتح إعدادات الاستخدام يدويًا");
+        }
+    }
+
+    /**
+     * Measures this phone's Wi-Fi traffic for the calendar month through Android's own counters.
+     * Nothing else can be measured from here: the router reports no per-device bytes (BUILD.md),
+     * so other devices stay unmeasured instead of being given a number.
+     */
+    void measureUsage() {
+        usageAccess = hasUsageAccess();
+        if (!usageAccess) return;
+        try {
+            NetworkStatsManager nsm = (NetworkStatsManager) getSystemService(Context.NETWORK_STATS_SERVICE);
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(java.util.Calendar.DAY_OF_MONTH, 1);
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            cal.set(java.util.Calendar.MINUTE, 0);
+            cal.set(java.util.Calendar.SECOND, 0);
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            long from = cal.getTimeInMillis();
+            long now = System.currentTimeMillis();
+            NetworkStats.Bucket b = nsm.querySummaryForDevice(ConnectivityManager.TYPE_WIFI, null, from, now);
+            long total = b.getRxBytes() + b.getTxBytes();
+            usage.rollIfNeeded();
+            usage.total = total;
+            usage.deviceUsage.put(UsageStore.SELF, total);
+            usage.measuredAt = now;
+            usage.measuredSource = "phone";
+            usage.save(this);
+            checkQuotaAlerts();
+        } catch (Throwable t) {
+            usageAccess = false;
+        }
+    }
+
+    void checkQuotaAlerts() {
+        UsageStore.Quota q = usage.quota(UsageStore.SELF);
+        if (q.bytes <= 0) return;
+        int pct = usage.percent(UsageStore.SELF);
+        if (pct >= 50 && q.alert50) usage.addAlert(UsageStore.SELF, "الموبايل ده", "50", "وصلت 50% من كوتة الشهر");
+        if (pct >= 80 && q.alert80) usage.addAlert(UsageStore.SELF, "الموبايل ده", "80", "وصلت 80% من كوتة الشهر");
+        if (pct >= 100) {
+            String what = "notify".equals(q.at100) ? "تنبيه فقط"
+                    : "throttle".equals(q.at100) ? "بقلل السرعة" : "بقطع النت";
+            usage.addAlert(UsageStore.SELF, "الموبايل ده", "100", "الكوتة خلصت: " + what);
+        }
+        usage.save(this);
+    }
+
+    /** Applies the choice made for 100% to the router when the owner picked an action. */
+    void afterQuotaChange(final Host h, final String at100, final int speed) {
+        if (h != null && ("throttle".equals(at100) || "cut".equals(at100))) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String err = null;
+                    try {
+                        if ("throttle".equals(at100)) applyLimit(h, Math.max(1, speed / 2), Math.max(1, speed));
+                    } catch (Throwable e) {
+                        err = failMsg(e);
+                    }
+                    final String fe = err;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            toast(fe == null ? "اتطبق على الراوتر" : "الراوتر رفض: " + fe);
+                            showOwnerDashboard();
+                        }
+                    });
+                }
+            }).start();
+            return;
+        }
+        showOwnerDashboard();
+    }
+
+    /* ------------------------------------------------------------------ revoking a guest */
+
+    void revokeInvite(final Invite in) {
+        in.revoked = true;
+        usage.save(this);
+        toast("الإذن اتلغى");
+        revokeSheet(in);
+    }
+
+    /**
+     * The Wi-Fi password stays on the guest's phone after the invite ends, so revoking has to cut
+     * the device at the router: the owner picks the guest's device here and it gets blocked by MAC.
+     */
+    private void revokeSheet(final Invite in) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); showGuest(); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
+
+        add(sheet, text(this, "اقفل الضيف من الراوتر", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "الإذن اتلغى، بس باسورد الواي فاي لسه مع " + in.guest
+                + ". اختار جهازه من اللي متصلين دلوقتي، وهيتحظر من الراوتر.", 13, MUTED, false);
+        sub.setPadding(0, dpx(6), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        for (final Host h : new ArrayList<Host>(hosts)) {
+            if (!h.active) continue;
+            LinearLayout row = hrow();
+            row.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+            row.setPadding(dpx(14), dpx(12), dpx(14), dpx(12));
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.addView(text(this, h.name, 15, TXT, true), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            TextView ipm = text(this, h.ip + " · " + h.mac.replace(":", "-"), 11, MUTED, false);
+            ipm.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            txt.addView(ipm, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            tlp.weight = 1;
+            row.addView(txt, tlp);
+            row.addView(text(this, "احظر", 13, RED, true), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    overlay.setVisibility(View.GONE);
+                    blockHost(h);
+                }
+            });
+            add(sheet, row, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        }
+
+        TextView change = text(this, "مش عارف جهازه؟ غيّر باسورد الواي فاي", 13, ACCENT, true);
+        change.setGravity(Gravity.CENTER);
+        change.setPadding(0, dpx(14), 0, 0);
+        change.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showNetwork();
+            }
+        });
+        add(sheet, change, MATCH_PARENT, dpx(44));
+
+        TextView close = bigButton("تمام");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showGuest();
+            }
+        });
+        add(sheet, close, MATCH_PARENT, dpx(48), dpx(16));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        bp.gravity = Gravity.BOTTOM;
+        bp.bottomMargin = dpx(12);
+        bp.topMargin = dpx(30);
+        overlay.addView(sc, bp);
+    }
+
+    /** Joining the guest's Wi-Fi from the token: system dialog on 10+, clipboard on older phones. */
+    void joinWifi(final String s, final String p) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                WifiNetworkSpecifier spec = new WifiNetworkSpecifier.Builder()
+                        .setSsid(s).setWpa2Passphrase(p).build();
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                        .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .setNetworkSpecifier(spec).build();
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                cm.requestNetwork(req, new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(Network n) { toast("اتوصلت بالواي فاي"); }
+                    @Override public void onUnavailable() { toast("مقدرتش أوصل لوحدي — انسخ الباسورد"); }
+                });
+                return;
+            } catch (Throwable t) {
+                setClip(p);
+                toast("الباسورد اتنسخ — جربه من إعدادات الواي فاي");
+                return;
+            }
+        }
+        setClip(p);
+        toast("الباسورد اتنسخ — الصقه في إعدادات الواي فاي");
     }
 
     /* ------------------------------------------------------------------ formatting */

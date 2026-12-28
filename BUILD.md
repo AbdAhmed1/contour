@@ -1,12 +1,16 @@
-# وصلة بيتي / Contour (com.contour.router) — build notes as of v56 (versionCode 56, versionName 5.6)
+# وصلة بيتي / Contour (com.contour.router) — build notes as of v57 (versionCode 57, versionName 5.7)
 
 Android app for the WE VN020-F3 (TP-Link TD-W9960 family) router.
 Package `com.contour.router` (never change it: it is the update path over the installed build),
 display name «وصلة بيتي», Arabic RTL UI.
 
 ## Tree
-- `src/com/contour/router/` — MainActivity (all screens), RouterClient (login + `/cgi?<act>` data path),
-  Tls/BcTls (the router only speaks TLS 1.0/1.1 with RSA-CBC suites), Diag, UiFetch, FileShareProvider, HelloProbe.
+- `src/com/contour/router/` — MainActivity (shell, nav, connect, devices, usage, settings), Screens (v57:
+  owner dashboard, device detail, quota sheet, guest QR, alerts), UsageStore (local usage/quotas/invites),
+  Invite (signed guest token), RouterClient (login + `/cgi?<act>` data path), Tls/BcTls (the router only
+  speaks TLS 1.0/1.1 with RSA-CBC suites), Diag, UiFetch, FileShareProvider, HelloProbe.
+- `src/io/nayuki/qrcodegen/` — MIT-licensed QR Code generator (Project Nayuki), vendored; the only edit is
+  a `getSize()` accessor. The QR is drawn from the invite token, never an image asset.
 - `res/` — compiled with aapt2 into `build/res/res.zip`. Launcher icon is the option-B artwork
   (house outline + signal arcs + gold dot on the blue gradient): `mipmap-anydpi-v26/ic_launcher.xml`
   (adaptive: `ic_launcher_background` + `ic_launcher_foreground` + `ic_launcher_monochrome`) plus legacy

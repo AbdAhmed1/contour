@@ -72,7 +72,7 @@ public class Ui {
         public static final int WIFI = 0, PLUG = 1, SPEED = 2, BAN = 3, ROUTER = 4,
                 EYE = 5, EYE_OFF = 6, SUN = 7, CHART = 8, GLOBE = 9, PHONE = 10,
                 SEARCH = 11, PLUS = 12, MINUS = 13, CLOSE = 14, LOGOUT = 15, LOCK = 16,
-                GAUGE = 17;
+                GAUGE = 17, HOME = 18;
 
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int type;
@@ -204,6 +204,16 @@ public class Ui {
                 case LOCK: {
                     cv.drawRoundRect(new RectF(cx - s * 0.24f, cy - s * 0.04f, cx + s * 0.24f, cy + s * 0.30f), s * 0.05f, s * 0.05f, p);
                     cv.drawArc(new RectF(cx - s * 0.16f, cy - s * 0.30f, cx + s * 0.16f, cy + s * 0.06f), 180, 180, false, p);
+                    break;
+                }
+                case HOME: {
+                    Path roof = new Path();
+                    roof.moveTo(cx - s * 0.34f, cy - s * 0.02f);
+                    roof.lineTo(cx, cy - s * 0.32f);
+                    roof.lineTo(cx + s * 0.34f, cy - s * 0.02f);
+                    cv.drawPath(roof, p);
+                    cv.drawRoundRect(new RectF(cx - s * 0.24f, cy - s * 0.02f, cx + s * 0.24f, cy + s * 0.30f),
+                            s * 0.04f, s * 0.04f, p);
                     break;
                 }
                 case GAUGE: {
