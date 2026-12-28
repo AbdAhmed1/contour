@@ -1,4 +1,4 @@
-# Contour
+# وصلة بيتي (Contour)
 
 Android app (`com.contour.router`) for the WE-branded TP-Link VN020-F3 router: login, connected devices,
 blocking (access control), per-device bandwidth limits, Wi-Fi settings, reboot, and a phone-side latency
@@ -14,7 +14,12 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v55 (versionCode 55, versionName 5.5)
+## Current build: v56 (versionCode 56, versionName 5.6)
+
+- The app's display name is now «وصلة بيتي» (`@string/app_name`) and the launcher icon is the chosen
+  option-B artwork, drawn as adaptive layers (background / foreground / monochrome) plus legacy PNGs at
+  every density. The package name stays `com.contour.router`, so this installs over v55.
+- Everything from v55 below is unchanged.
 
 - The twelve UI fixes agreed in review: tab highlight follows the page, «الماك» label, units after the
   number, tab bar clears the system bar, «سرعة الاستجابة» instead of ping jargon, chart bars proportional
