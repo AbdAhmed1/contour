@@ -18,8 +18,10 @@ public class Ui {
     public static final int BG = 0xFF0A0C12;
     public static final int CARD = 0xFF141821;
     public static final int CARD2 = 0xFF11151E;
-    public static final int FIELD = 0xFF10141C;
+    public static final int FIELD = 0xFF171C27;
     public static final int STROKE = 0xFF1E2430;
+    public static final int FIELD_STROKE = 0xFF39445C;
+    public static final int CARD_STROKE = 0xFF2A3446;
     public static final int ACCENT = 0xFF7C6CF6;
     public static final int ACCENT_DIM = 0xFF2A2545;
     public static final int TXT = 0xFFEDEFF5;

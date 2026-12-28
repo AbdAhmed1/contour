@@ -1,4 +1,4 @@
-# Contour (com.contour.router) — build notes as of v54 (versionCode 54, versionName 5.4)
+# Contour (com.contour.router) — build notes as of v55 (versionCode 55, versionName 5.5)
 
 Android app for the WE VN020-F3 (TP-Link TD-W9960 family) router.
 Package `com.contour.router`, app name Contour, Arabic RTL UI.

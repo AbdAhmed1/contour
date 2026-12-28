@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setBackgroundColor(0xFF0C0F16);
         nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        nav.setPadding(dpx(4), dpx(6), dpx(4), dpx(6));
+        nav.setPadding(dpx(4), dpx(8), dpx(4), dpx(8));
         nav.setVisibility(View.GONE);
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(MATCH_PARENT, dpx(68));
         np.gravity = Gravity.BOTTOM;
@@ -181,7 +181,7 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         body.setGravity(Gravity.TOP);
-        body.setPadding(dpx(18), dpx(26), dpx(18), dpx(20));
+        body.setPadding(dpx(16), dpx(24), dpx(16), dpx(20));
         if (scroll) {
             ScrollView sv = new ScrollView(this);
             sv.setFillViewport(false);
@@ -198,13 +198,13 @@ public class MainActivity extends Activity {
         TextView title = text(this, t, 24, TXT, true);
         add(r, title, WRAP_CONTENT, WRAP_CONTENT);
         if (count != null) {
-            TextView b = text(this, count, 12, MUTED, false);
+            TextView b = text(this, count, 13, MUTED, false);
             b.setGravity(Gravity.CENTER);
             b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
             b.setMinWidth(dpx(26));
-            b.setPadding(dpx(7), dpx(4), dpx(7), dpx(4));
+            b.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
             add(r, b, WRAP_CONTENT, WRAP_CONTENT, 0);
-            ((LinearLayout.LayoutParams) b.getLayoutParams()).setMargins(dpx(10), 0, 0, 0);
+            ((LinearLayout.LayoutParams) b.getLayoutParams()).setMargins(0, 0, dpx(10), 0);
         }
         Space sp = new Space(this);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
@@ -215,15 +215,15 @@ public class MainActivity extends Activity {
 
     private LinearLayout sectionRow(String label, String count) {
         LinearLayout r = hrow();
-        r.setPadding(0, dpx(18), dpx(2), dpx(8));
+        r.setPadding(0, dpx(16), 0, dpx(8));
         add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
-        TextView b = text(this, count, 12, MUTED, false);
+        TextView b = text(this, count, 13, MUTED, false);
         b.setGravity(Gravity.CENTER);
         b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
         b.setMinWidth(dpx(26));
-        b.setPadding(dpx(7), dpx(4), dpx(7), dpx(4));
+        b.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        blp.setMargins(dpx(10), 0, 0, 0);
+        blp.setMargins(0, 0, dpx(10), 0);
         r.addView(b, blp);
         Space sp = new Space(this);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
@@ -235,7 +235,7 @@ public class MainActivity extends Activity {
     private LinearLayout cardBox() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(CARD, 18, this));
+        c.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
         c.setPadding(dpx(16), dpx(4), dpx(16), dpx(4));
         return c;
     }
@@ -246,8 +246,8 @@ public class MainActivity extends Activity {
         e.setTextSize(15);
         e.setTextColor(TXT);
         e.setHintTextColor(MUTED);
-        e.setBackground(round(FIELD, 14, this));
-        e.setPadding(dpx(14), dpx(13), dpx(14), dpx(13));
+        e.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        e.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
         e.setSingleLine(true);
         e.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
         e.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -256,10 +256,10 @@ public class MainActivity extends Activity {
     }
 
     private TextView bigButton(String s) {
-        TextView b = text(this, s, 16, 0xFFFFFFFF, true);
+        TextView b = text(this, s, 15, 0xFFFFFFFF, true);
         b.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+                new int[]{0xFF6A5AE0, 0xFF5344C9});
         g.setCornerRadius(dpx(16));
         b.setBackground(g);
         b.setPadding(0, dpx(16), 0, dpx(16));
@@ -379,26 +379,29 @@ public class MainActivity extends Activity {
         connected = false;
         setNavVisible(false);
         LinearLayout col = body(true);
-        col.setPadding(dpx(20), dpx(30), dpx(20), dpx(24));
+        col.setPadding(dpx(20), dpx(24), dpx(20), dpx(24));
 
         add(col, header("الاتصال", null), MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout stRow = hrow();
         stRow.setPadding(0, dpx(10), 0, 0);
-        TextView stChip = text(this, "غير متصل", 12, RED, true);
+        TextView stChip = text(this, "غير متصل", 13, RED, true);
         stChip.setGravity(Gravity.CENTER);
         stChip.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
-        stChip.setPadding(dpx(12), dpx(6), dpx(12), dpx(6));
+        stChip.setPadding(dpx(12), dpx(4), dpx(12), dpx(4));
         stRow.addView(stChip, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        stRow.addView(text(this, "  مفيش جلسة لحد ما تدوس اتصال", 11.5f, MUTED, false),
+        stRow.addView(text(this, "  مفيش جلسة لحد ما تدوس اتصال", 11f, MUTED, false),
                 new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         Space stSp = new Space(this);
         LinearLayout.LayoutParams stSplp = new LinearLayout.LayoutParams(0, 1);
         stSplp.weight = 1;
         stRow.addView(stSp, stSplp);
-        TextView devBtn = text(this, devMode ? "مطور · مفعل" : "مطور", 10.5f,
-                devMode ? ACCENT : 0xFF3A4152, false);
-        devBtn.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
+        TextView devBtn = text(this, devMode ? "مطور · مفعل" : "مطور", 11,
+                devMode ? ACCENT : MUTED, true);
+        devBtn.setGravity(Gravity.CENTER);
+        devBtn.setMinHeight(dpx(48));
+        devBtn.setMinWidth(dpx(48));
+        devBtn.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
         devBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 devMode = !devMode;
@@ -415,18 +418,18 @@ public class MainActivity extends Activity {
             matrixView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             matrixView.setGravity(Gravity.LEFT);
             matrixView.setTextIsSelectable(true);
-            matrixView.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
+            matrixView.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
             matrixView.setBackground(round(0xFF10131B, 10, this));
             add(col, matrixView, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-            TextView shareBtn = text(this, "مشاركة النتيجة", 12, ACCENT, true);
+            TextView shareBtn = text(this, "مشاركة النتيجة", 13, ACCENT, true);
             shareBtn.setGravity(Gravity.CENTER);
-            shareBtn.setBackground(round(CARD, 12, this));
+            shareBtn.setBackground(roundStroke(CARD, CARD_STROKE, 12, 1, this));
             shareBtn.setPadding(0, dpx(10), 0, dpx(10));
             shareBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { shareResult(); }
             });
-            add(col, shareBtn, MATCH_PARENT, WRAP_CONTENT, dpx(6));
+            add(col, shareBtn, MATCH_PARENT, WRAP_CONTENT, dpx(8));
         }
 
         LinearLayout hero = new LinearLayout(this);
@@ -451,7 +454,7 @@ public class MainActivity extends Activity {
             mn.setPadding(0, dpx(16), 0, 0);
             add(hero, mn, WRAP_CONTENT, WRAP_CONTENT);
         }
-        add(col, hero, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(col, hero, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         LinearLayout card = cardBox();
         final EditText nameField = field(prefs.getString("user", "admin"), false);
@@ -460,7 +463,7 @@ public class MainActivity extends Activity {
         fieldRow(card, "اسم المستخدم", nameField, false);
         fieldRow(card, "IP الراوتر", ipField, false);
         fieldRow(card, "الباسورد", pwdField, true);
-        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(6));
+        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(8));
         if (devMode) {
         final TextView probeBig = bigButton("افحص الراوتر من غير باسورد");
         probeBig.setOnClickListener(new View.OnClickListener() {
@@ -479,7 +482,7 @@ public class MainActivity extends Activity {
                 }).start();
             }
         });
-        add(col, probeBig, MATCH_PARENT, dpx(54), dpx(14));
+        add(col, probeBig, MATCH_PARENT, dpx(54), dpx(16));
         }
 
 
@@ -544,9 +547,9 @@ public class MainActivity extends Activity {
 
         if (devMode) {
         LinearLayout fileRow = hrow();
-        TextView dlBtn = text(this, "تنزيل ملفات الراوتر", 12.5f, ACCENT, true);
+        TextView dlBtn = text(this, "تنزيل ملفات الراوتر", 13f, ACCENT, true);
         dlBtn.setGravity(Gravity.CENTER);
-        dlBtn.setBackground(round(CARD, 12, this));
+        dlBtn.setBackground(roundStroke(CARD, CARD_STROKE, 12, 1, this));
         dlBtn.setPadding(0, dpx(12), 0, dpx(12));
         dlBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -560,9 +563,9 @@ public class MainActivity extends Activity {
         fl1.weight = 3;
         fileRow.addView(dlBtn, fl1);
 
-        TextView shBtn = text(this, "مشاركة الملفات", 12.5f, MUTED, true);
+        TextView shBtn = text(this, "مشاركة الملفات", 13f, MUTED, true);
         shBtn.setGravity(Gravity.CENTER);
-        shBtn.setBackground(round(CARD, 12, this));
+        shBtn.setBackground(roundStroke(CARD, CARD_STROKE, 12, 1, this));
         shBtn.setPadding(0, dpx(12), 0, dpx(12));
         shBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { shareFiles(); }
@@ -572,14 +575,14 @@ public class MainActivity extends Activity {
         fl2.setMargins(dpx(8), 0, 0, 0);
         fileRow.addView(shBtn, fl2);
 
-        add(col, fileRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(col, fileRow, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
-        TextView openProbe = text(this, "الفحص بيقرا بيانات الراوتر من غير أي باسورد", 11.5f, 0xFF6E7891, false);
+        TextView openProbe = text(this, "الفحص بيقرا بيانات الراوتر من غير أي باسورد", 11f, 0xFF6E7891, false);
         openProbe.setGravity(Gravity.CENTER);
         openProbe.setPadding(0, dpx(12), 0, 0);
         add(col, openProbe, MATCH_PARENT, WRAP_CONTENT);
 
-        TextView diagBtn = text(this, "تشخيص الاتصال", 12.5f, MUTED, false);
+        TextView diagBtn = text(this, "تشخيص الاتصال", 13f, MUTED, false);
         diagBtn.setGravity(Gravity.CENTER);
         diagBtn.setPadding(0, dpx(16), 0, dpx(6));
         diagBtn.setOnClickListener(new View.OnClickListener() {
@@ -591,31 +594,48 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Label above its field, field full width: the three connect fields then start on one line. */
     private void fieldRow(LinearLayout card, String label, final EditText f, boolean eye) {
-        LinearLayout r = hrow();
-        r.setPadding(0, dpx(10), 0, dpx(10));
-        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, dpx(12), 0, dpx(12));
+        TextView lab = text(this, label, 13, MUTED, false);
+        lab.setGravity(Gravity.RIGHT);
+        add(col, lab, MATCH_PARENT, WRAP_CONTENT);
+        if (!eye) {
+            add(col, f, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+            add(card, col, MATCH_PARENT, WRAP_CONTENT);
+            return;
+        }
+        /* the eye sits inside the field, and its tap target is 48dp while the circle stays 34dp */
+        LinearLayout wrap = hrow();
+        wrap.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        wrap.setPadding(dpx(4), 0, dpx(4), 0);
+        f.setBackground(null);
+        f.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         flp.weight = 1;
-        flp.setMargins(dpx(14), 0, 0, 0);
-        r.addView(f, flp);
-        if (eye) {
-            final boolean[] shown = {false};
-            final LinearLayout eyeBtn = circleButton(Icon.EYE, MUTED);
-            eyeBtn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    shown[0] = !shown[0];
-                    f.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
-                            ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                            : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                    ((Icon) eyeBtn.getChildAt(0)).setType(shown[0] ? Icon.EYE_OFF : Icon.EYE);
-                }
-            });
-            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dpx(34), dpx(34));
-            elp.setMargins(dpx(10), 0, 0, 0);
-            r.addView(eyeBtn, elp);
-        }
-        add(card, r, MATCH_PARENT, WRAP_CONTENT);
+        wrap.addView(f, flp);
+        final boolean[] shown = {false};
+        final LinearLayout eyeBtn = circleButton(Icon.EYE, MUTED);
+        eyeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                shown[0] = !shown[0];
+                f.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
+                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                ((Icon) eyeBtn.getChildAt(0)).setType(shown[0] ? Icon.EYE_OFF : Icon.EYE);
+            }
+        });
+        LinearLayout hit = new LinearLayout(this);
+        hit.setGravity(Gravity.CENTER);
+        hit.addView(eyeBtn, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        hit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { eyeBtn.performClick(); }
+        });
+        wrap.addView(hit, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
+        add(col, wrap, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+        add(card, col, MATCH_PARENT, WRAP_CONTENT);
     }
 
     /* ------------------------------------------------------------------ diag */
@@ -626,17 +646,17 @@ public class MainActivity extends Activity {
         add(page, header("تشخيص", null), MATCH_PARENT, WRAP_CONTENT);
 
         TextView note = text(this, "ابعت صورة الشاشة دي. الرسالة: " + (errMsg == null ? "—" : errMsg),
-                12, MUTED, false);
+                13, MUTED, false);
         note.setPadding(0, dpx(8), 0, dpx(10));
         add(page, note, MATCH_PARENT, WRAP_CONTENT);
 
-        final TextView tv = text(this, "بجرب…", 10, TXT, false);
+        final TextView tv = text(this, "بجرب…", 11, TXT, false);
         tv.setTypeface(android.graphics.Typeface.MONOSPACE);
         tv.setTextIsSelectable(true);
         tv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         tv.setGravity(Gravity.LEFT);
         tv.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
-        tv.setBackground(round(CARD, 14, this));
+        tv.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
 
         ScrollView sv = new ScrollView(this);
         sv.addView(tv, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -647,10 +667,10 @@ public class MainActivity extends Activity {
         final String[] full = {""};
 
         LinearLayout btns = hrow();
-        TextView copy = text(this, "نسخ", 14, TXT, true);
+        TextView copy = text(this, "نسخ", 15, TXT, true);
         copy.setGravity(Gravity.CENTER);
-        copy.setBackground(round(CARD, 14, this));
-        copy.setPadding(0, dpx(14), 0, dpx(14));
+        copy.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        copy.setPadding(0, dpx(12), 0, dpx(12));
         copy.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 android.content.ClipboardManager cm =
@@ -663,10 +683,10 @@ public class MainActivity extends Activity {
         c1.weight = 1;
         btns.addView(copy, c1);
 
-        TextView back = text(this, "رجوع", 14, MUTED, true);
+        TextView back = text(this, "رجوع", 15, MUTED, true);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(round(CARD, 14, this));
-        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        back.setPadding(0, dpx(12), 0, dpx(12));
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (connected) goTab(tab);
@@ -751,16 +771,16 @@ public class MainActivity extends Activity {
         tv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         tv.setGravity(Gravity.LEFT);
         tv.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
-        tv.setBackground(round(CARD, 12, this));
-        add(page, tv, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        tv.setBackground(roundStroke(CARD, CARD_STROKE, 12, 1, this));
+        add(page, tv, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         TextView share = bigButton("مشاركة الملفات (zip)");
         share.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { shareFiles(); }
         });
-        add(page, share, MATCH_PARENT, dpx(52), dpx(14));
+        add(page, share, MATCH_PARENT, dpx(52), dpx(16));
 
-        TextView back = text(this, "رجوع", 14, MUTED, true);
+        TextView back = text(this, "رجوع", 15, MUTED, true);
         back.setGravity(Gravity.CENTER);
         back.setPadding(0, dpx(16), 0, 0);
         back.setOnClickListener(new View.OnClickListener() {
@@ -1068,7 +1088,7 @@ public class MainActivity extends Activity {
         add(col, header("الأجهزة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout search = hrow();
-        search.setBackground(round(FIELD, 14, this));
+        search.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
         search.setPadding(dpx(14), 0, dpx(14), 0);
         final EditText sf = new EditText(this);
         sf.setHint("بحث");
@@ -1088,7 +1108,7 @@ public class MainActivity extends Activity {
         sfp.weight = 1;
         search.addView(sf, sfp);
         search.addView(new Icon(this, Icon.SEARCH, MUTED, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
-        add(col, search, MATCH_PARENT, dpx(46), dpx(10));
+        add(col, search, MATCH_PARENT, dpx(46), dpx(12));
         TextView hint = text(this, "اضغط على اسم أي جهاز لتغييره", 11, MUTED, false);
         hint.setGravity(Gravity.RIGHT);
         add(col, hint, MATCH_PARENT, WRAP_CONTENT, dpx(4));
@@ -1117,7 +1137,7 @@ public class MainActivity extends Activity {
     }
 
     private void fillDevices(LinearLayout col) {
-        while (col.getChildCount() > 2) col.removeViewAt(col.getChildCount() - 1);
+        while (col.getChildCount() > 3) col.removeViewAt(col.getChildCount() - 1);
         List<Host> wifi = new ArrayList<Host>();
         List<Host> wire = new ArrayList<Host>();
         for (Host h : hosts) {
@@ -1126,21 +1146,21 @@ public class MainActivity extends Activity {
                     || h.ip.contains(filter) || h.mac.toLowerCase().contains(filter.toLowerCase()))) continue;
             if (h.type == 0) wire.add(h); else wifi.add(h);
         }
-        add(col, sectionRow("واي فاي", wifi.size() + " واي فاي"), MATCH_PARENT, WRAP_CONTENT);
-        for (Host h : wifi) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(10));
-        add(col, sectionRow("سلك", wire.size() + " سلك"), MATCH_PARENT, WRAP_CONTENT);
-        for (Host h : wire) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(col, sectionRow("واي فاي", String.valueOf(wifi.size())), MATCH_PARENT, WRAP_CONTENT);
+        for (Host h : wifi) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(12));
+        add(col, sectionRow("سلك", String.valueOf(wire.size())), MATCH_PARENT, WRAP_CONTENT);
+        for (Host h : wire) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(12));
         if (wifi.isEmpty() && wire.isEmpty()) {
             TextView t = text(this, "مفيش أجهزة متصلة", 13, MUTED, false);
             t.setGravity(Gravity.CENTER);
-            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(40));
+            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(24));
         }
     }
 
     private LinearLayout deviceRow(final Host h) {
         LinearLayout card = hrow();
-        card.setBackground(round(CARD, 16, this));
-        card.setPadding(dpx(12), dpx(12), dpx(14), dpx(12));
+        card.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+        card.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
 
         /* tapping the row opens the device sheet; speed and block live inside it, not on the row */
         card.setClickable(true);
@@ -1158,7 +1178,7 @@ public class MainActivity extends Activity {
         txt.setGravity(Gravity.RIGHT);
         TextView name = text(this, h.name, 15, TXT, true);
         name.setGravity(Gravity.RIGHT);
-        TextView sub = text(this, h.ip + "  •  " + h.mac.replace(":", "-"), 11.5f, MUTED, false);
+        TextView sub = text(this, h.ip + " • " + h.mac.replace(":", "-"), 11, MUTED, false);
         sub.setPadding(0, dpx(4), 0, 0);
         /* addresses are one left-to-right run; without this RTL splits the MAC around the IP */
         sub.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -1172,7 +1192,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openDeviceSheet(h); }
         });
 
-        TextView chev = text(this, "‹", 22, MUTED, false);
+        TextView chev = text(this, "‹", 24, MUTED, false);
         chev.setPadding(dpx(8), 0, 0, 0);
         card.addView(chev, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         return card;
@@ -1236,7 +1256,7 @@ public class MainActivity extends Activity {
         add(col, header("الحظر", blocked.size() + " محظورة"), MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout addBtn = hrow();
-        addBtn.setBackground(round(CARD, 16, this));
+        addBtn.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
         addBtn.setGravity(Gravity.CENTER);
         addBtn.setPadding(0, dpx(16), 0, dpx(16));
         add(addBtn, text(this, "إضافة من الأجهزة", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
@@ -1246,21 +1266,23 @@ public class MainActivity extends Activity {
         addBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goTab(0); }
         });
-        add(col, addBtn, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(col, addBtn, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
-        add(col, sectionRow("المحظورين", blocked.size() + " دائم"), MATCH_PARENT, WRAP_CONTENT);
+        add(col, sectionRow("المحظورين", String.valueOf(blocked.size())), MATCH_PARENT, WRAP_CONTENT);
 
         for (final Host h : blocked) {
             LinearLayout card = hrow();
-            card.setBackground(round(CARD, 16, this));
-            card.setPadding(dpx(10), dpx(12), dpx(14), dpx(12));
+            card.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+            card.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
 
             LinearLayout txt = new LinearLayout(this);
             txt.setOrientation(LinearLayout.VERTICAL);
             TextView name = text(this, h.name, 15, TXT, true);
             name.setGravity(Gravity.RIGHT);
-            TextView sub = text(this, (h.ip.isEmpty() ? "" : h.ip + "  •  ") + h.mac.replace(":", "-"),
-                    11.5f, MUTED, false);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView sub = text(this, (h.ip.isEmpty() ? "" : h.ip + " • ") + h.mac.replace(":", "-"),
+                    11f, MUTED, false);
             sub.setPadding(0, dpx(4), 0, 0);
             sub.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             sub.setTextDirection(View.TEXT_DIRECTION_LTR);
@@ -1270,33 +1292,20 @@ public class MainActivity extends Activity {
             tlp.weight = 1;
             card.addView(txt, tlp);
 
-            TextView perm = text(this, "دائم", 11, MUTED, false);
-            perm.setGravity(Gravity.CENTER);
-            perm.setBackground(roundStroke(0x00FFFFFF, 0xFF262C3A, 9, 1, this));
-            perm.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
-            LinearLayout.LayoutParams permp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            permp.setMargins(0, 0, dpx(10), 0);
-            card.addView(perm, permp);
-
-            LinearLayout bn = circleButton(Icon.BAN, MUTED);
-            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dpx(38), dpx(38));
-            p1.setMargins(0, 0, dpx(10), 0);
-            card.addView(bn, p1);
-
-            TextView un = text(this, "إلغاء الحظر", 12.5f, RED, false);
+            TextView un = text(this, "إلغاء الحظر", 13f, RED, false);
             un.setGravity(Gravity.CENTER);
             un.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
-            un.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+            un.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
             un.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { unblock(h); }
             });
             card.addView(un, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+            add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(12));
         }
         if (blocked.isEmpty()) {
             TextView t = text(this, "مفيش أجهزة محظورة", 13, MUTED, false);
             t.setGravity(Gravity.CENTER);
-            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(40));
+            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(24));
         }
     }
 
@@ -1340,22 +1349,23 @@ public class MainActivity extends Activity {
         LinearLayout col = body(true);
         add(col, header("الشبكة", null), MATCH_PARENT, WRAP_CONTENT);
 
-        add(col, label("اسم الشبكة"), MATCH_PARENT, WRAP_CONTENT, dpx(18));
+        add(col, label("اسم الشبكة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
         final EditText ssidF = field(ssid, false);
+        ssidF.setMinHeight(dpx(48));   /* match the password box, whose 48dp eye sets its height */
         add(col, ssidF, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
         add(col, label("باسورد الشبكة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
         final EditText pskF = field(psk, true);
         pskF.setBackground(null);
-        pskF.setPadding(dpx(4), dpx(13), dpx(4), dpx(13));
+        pskF.setPadding(dpx(12), dpx(12), dpx(12), dpx(12));
 
         /* password field with an eye toggle inside the same card */
         LinearLayout pskWrap = new LinearLayout(this);
         pskWrap.setOrientation(LinearLayout.HORIZONTAL);
         pskWrap.setGravity(Gravity.CENTER_VERTICAL);
         pskWrap.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        pskWrap.setBackground(round(FIELD, 14, this));
-        pskWrap.setPadding(dpx(12), 0, dpx(6), 0);
+        pskWrap.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        pskWrap.setPadding(dpx(4), 0, dpx(4), 0);
         LinearLayout.LayoutParams pskLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         pskLp.weight = 1;
         pskWrap.addView(pskF, pskLp);
@@ -1377,26 +1387,34 @@ public class MainActivity extends Activity {
                 pskF.setSelection(pskF.getText().length());
             }
         });
-        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(dpx(40), dpx(40));
-        eyeLp.setMargins(dpx(4), dpx(2), 0, dpx(2));
+        LinearLayout.LayoutParams eyeLp = new LinearLayout.LayoutParams(dpx(48), dpx(48));
+        eyeLp.setMargins(dpx(4), 0, 0, 0);
         pskWrap.addView(eyeBtn, eyeLp);
         add(col, pskWrap, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
         final boolean[] hidden = {("1".equals(hiddenSsid))};
         LinearLayout rowT = hrow();
-        rowT.setBackground(round(CARD, 16, this));
-        rowT.setPadding(dpx(14), dpx(14), dpx(14), dpx(14));
+        rowT.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+        rowT.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
         add(rowT, text(this, "إخفاء الشبكة", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
         Space sp = new Space(this);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
         slp.weight = 1;
         rowT.addView(sp, slp);
         final Toggle tg = new Toggle(this, hidden[0]);
-        tg.setOnClickListener(new View.OnClickListener() {
+        View.OnClickListener flip = new View.OnClickListener() {
             @Override public void onClick(View v) { hidden[0] = !hidden[0]; tg.setChecked(hidden[0]); }
-        });
-        rowT.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
-        add(col, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(18));
+        };
+        tg.setOnClickListener(flip);
+        rowT.setOnClickListener(flip);
+        rowT.setClickable(true);
+        /* the switch keeps its 46x26 shape, the tap target around it is 48dp */
+        LinearLayout tgHit = new LinearLayout(this);
+        tgHit.setGravity(Gravity.CENTER);
+        tgHit.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        tgHit.setOnClickListener(flip);
+        rowT.addView(tgHit, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
+        add(col, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         final TextView save = bigButton("حفظ");
         save.setOnClickListener(new View.OnClickListener() {
@@ -1442,11 +1460,11 @@ public class MainActivity extends Activity {
                 }).start();
             }
         });
-        add(col, save, MATCH_PARENT, dpx(54), dpx(26));
+        add(col, save, MATCH_PARENT, dpx(54), dpx(24));
     }
 
     private TextView label(String s) {
-        TextView t = text(this, s, 12.5f, MUTED, false);
+        TextView t = text(this, s, 13f, MUTED, false);
         t.setGravity(Gravity.RIGHT);
         return t;
     }
@@ -1490,13 +1508,13 @@ public class MainActivity extends Activity {
 
             LinearLayout sp = new LinearLayout(this);
             sp.setOrientation(LinearLayout.VERTICAL);
-            sp.setBackground(round(CARD, 18, this));
-            sp.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+            sp.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
+            sp.setPadding(dpx(16), dpx(16), dpx(16), dpx(12));
             add(sp, text(this, "السرعة الحالية", 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
             LinearLayout vals = hrow();
             /* label first, then "3.2 Mbps" as one LTR run: reads «رفع 3.2 Mbps», not value-then-label */
             LinearLayout upv = hrow();
-            TextView ul = text(this, "رفع", 11.5f, MUTED, false);
+            TextView ul = text(this, "رفع", 11f, MUTED, false);
             LinearLayout.LayoutParams ullp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             ullp.setMargins(0, 0, dpx(6), 0);
             upv.addView(ul, ullp);
@@ -1504,15 +1522,15 @@ public class MainActivity extends Activity {
             uv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             upv.addView(uv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             LinearLayout dnv = hrow();
-            TextView dlab = text(this, "تحميل", 11.5f, MUTED, false);
+            TextView dlab = text(this, "تحميل", 11f, MUTED, false);
             LinearLayout.LayoutParams dllp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             dllp.setMargins(0, 0, dpx(6), 0);
             dnv.addView(dlab, dllp);
             TextView dv = text(this, String.format(Locale.US, "%.1f", downMbps) + " Mbps", 18, TXT, true);
             dv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             dnv.addView(dv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-            vals.addView(upv, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
             vals.addView(dnv, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
+            vals.addView(upv, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
             add(sp, vals, MATCH_PARENT, WRAP_CONTENT, dpx(8));
             LinearLayout legend = hrow();
             legend.setPadding(0, dpx(10), 0, 0);
@@ -1530,7 +1548,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lgsp2 = new LinearLayout.LayoutParams(0, 1);
             lgsp2.weight = 1;
             legend.addView(lgsp, lgsp2);
-            legend.addView(text(this, "آخر ساعة · Mbps", 10.5f, MUTED, false),
+            legend.addView(text(this, "آخر ساعة · Mbps", 11f, MUTED, false),
                     new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
             add(sp, legend, MATCH_PARENT, WRAP_CONTENT);
             List<Float> histDown, histUp;
@@ -1539,16 +1557,16 @@ public class MainActivity extends Activity {
                 histUp = new ArrayList<Float>(historyUp);
             }
             add(sp, new Bars(this, histDown, histUp), MATCH_PARENT, dpx(112), dpx(8));
-            add(col, sp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+            add(col, sp, MATCH_PARENT, WRAP_CONTENT, dpx(16));
         } else {
             LinearLayout nc = new LinearLayout(this);
             nc.setOrientation(LinearLayout.VERTICAL);
-            nc.setBackground(round(CARD, 18, this));
+            nc.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
             nc.setPadding(dpx(16), dpx(16), dpx(16), dpx(16));
             TextView t1 = text(this, "الراوتر مش بيوفّر أرقام استهلاك", 15, TXT, true);
             t1.setGravity(Gravity.RIGHT);
             nc.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            TextView t2 = text(this, "فيرموير النسخة دي متبني من غير عدادات ترافيك، فمفيش جيجا بايت أتحمّلت أو اترفعت أقدر أقراها. مش بحط أرقام صفر مكانها.", 12.5f, MUTED, false);
+            TextView t2 = text(this, "فيرموير النسخة دي متبني من غير عدادات ترافيك، فمفيش جيجا بايت أتحمّلت أو اترفعت أقدر أقراها. مش بحط أرقام صفر مكانها.", 13, MUTED, false);
             t2.setGravity(Gravity.RIGHT);
             t2.setPadding(0, dpx(8), 0, 0);
             nc.addView(t2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -1558,7 +1576,7 @@ public class MainActivity extends Activity {
         if (devMode && dslOk) {
             LinearLayout d = new LinearLayout(this);
             d.setOrientation(LinearLayout.VERTICAL);
-            d.setBackground(round(CARD, 18, this));
+            d.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
             d.setPadding(dpx(16), 0, dpx(16), 0);
             add(d, kvRow("سرعة الخط", dslDown + " / " + dslUp + " kbps"), MATCH_PARENT, WRAP_CONTENT);
             if (dslDownMax > 0 || dslUpMax > 0) {
@@ -1570,33 +1588,33 @@ public class MainActivity extends Activity {
                 add(d, kvRow("حالة الخط", (dslStatus.isEmpty() ? "" : dslStatus) +
                         (dslMod.isEmpty() ? "" : " · " + dslMod)), MATCH_PARENT, WRAP_CONTENT);
             }
-            add(col, d, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+            add(col, d, MATCH_PARENT, WRAP_CONTENT, dpx(16));
         }
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setBackground(round(CARD, 18, this));
+        info.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
         info.setPadding(dpx(16), 0, dpx(16), 0);
         add(info, kvRow("الجلسة", uptime(uptimeSec)), MATCH_PARENT, WRAP_CONTENT);
         add(info, divider(), MATCH_PARENT, 1);
         add(info, kvRow("أجهزة متصلة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
-        add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         if (devMode) {
         LinearLayout stat = new LinearLayout(this);
         stat.setOrientation(LinearLayout.VERTICAL);
-        stat.setBackground(round(CARD, 18, this));
+        stat.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
         stat.setPadding(dpx(16), 0, dpx(16), dpx(14));
         String sv = statRead ? (statEnabled ? "مفعّلة · كل " + statInterval + " ث" : "متوقفة") : "غير معروف";
         add(stat, kvRow("تسجيل إحصاءات الراوتر", sv), MATCH_PARENT, WRAP_CONTENT);
         add(stat, divider(), MATCH_PARENT, 1);
         LinearLayout sbtn = hrow();
         sbtn.setPadding(0, dpx(14), 0, 0);
-        TextView tg = text(this, statEnabled ? "إيقاف التسجيل" : "تشغيل التسجيل", 12.5f,
+        TextView tg = text(this, statEnabled ? "إيقاف التسجيل" : "تشغيل التسجيل", 13,
                 statEnabled ? RED : ACCENT, false);
         tg.setGravity(Gravity.CENTER);
         tg.setBackground(roundStroke(0x00FFFFFF, statEnabled ? 0xFF5A2A32 : 0xFF23405C, 10, 1, this));
-        tg.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+        tg.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         tg.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setStat(!statEnabled); }
         });
@@ -1605,16 +1623,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams s2p = new LinearLayout.LayoutParams(0, 1);
         s2p.weight = 1;
         sbtn.addView(sp2, s2p);
-        TextView rs = text(this, "تصفير العدادات", 12.5f, MUTED, false);
+        TextView rs = text(this, "تصفير العدادات", 13f, MUTED, false);
         rs.setGravity(Gravity.CENTER);
         rs.setBackground(roundStroke(0x00FFFFFF, 0xFF1A1F2B, 10, 1, this));
-        rs.setPadding(dpx(12), dpx(9), dpx(12), dpx(9));
+        rs.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         rs.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { resetStat(); }
         });
         sbtn.addView(rs, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         add(stat, sbtn, MATCH_PARENT, WRAP_CONTENT);
-        add(col, stat, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(col, stat, MATCH_PARENT, WRAP_CONTENT, dpx(16));
         }
     }
 
@@ -1663,10 +1681,10 @@ public class MainActivity extends Activity {
     private LinearLayout statCard(String label, String value, String unitText) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(CARD, 18, this));
-        c.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+        c.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
+        c.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
         LinearLayout top = hrow();
-        add(top, text(this, label, 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        add(top, text(this, label, 13f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
         Space s = new Space(this);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
         sp.weight = 1;
@@ -1677,7 +1695,7 @@ public class MainActivity extends Activity {
         TextView v = text(this, unitText.isEmpty() ? value : value + " " + unitText, 24, TXT, true);
         v.setGravity(Gravity.RIGHT);
         v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        add(c, v, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(c, v, MATCH_PARENT, WRAP_CONTENT, dpx(12));
         return c;
     }
 
@@ -1698,7 +1716,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
         sp.weight = 1;
         r.addView(s, sp);
-        add(r, valueText(text(this, value, 14, TXT, true), value), WRAP_CONTENT, WRAP_CONTENT);
+        add(r, valueText(text(this, value, 15, TXT, true), value), WRAP_CONTENT, WRAP_CONTENT);
         return r;
     }
 
@@ -1729,7 +1747,7 @@ public class MainActivity extends Activity {
             add(card, divider(), MATCH_PARENT, 1);
         }
         add(card, infoRow("الحالة", connected ? "متصل" : "غير متصل", connected ? GREEN : RED), MATCH_PARENT, WRAP_CONTENT);
-        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(col, card, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         LinearLayout toolsCard = cardBox();
         LinearLayout rbRow = actionRow("إعادة تشغيل الراوتر", "دقيقة وتقف النت", "إعادة التشغيل", true,
@@ -1738,18 +1756,12 @@ public class MainActivity extends Activity {
         });
         add(toolsCard, rbRow, MATCH_PARENT, WRAP_CONTENT);
         add(toolsCard, divider(), MATCH_PARENT, 1);
-        LinearLayout latRow = infoRow("سرعة الاستجابة", "افحص سرعة الاستجابة من الموبايل", ACCENT);
+        LinearLayout latRow = infoRow("سرعة الاستجابة", "افحص من الموبايل", ACCENT);
         latRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showNetDiag(); }
         });
         add(toolsCard, latRow, MATCH_PARENT, WRAP_CONTENT);
         if (devMode) {
-            add(toolsCard, divider(), MATCH_PARENT, 1);
-            LinearLayout ndRow = infoRow("تشخيص الشبكة", "فحص الراوتر ومخرجاته", ACCENT);
-            ndRow.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { showNetDiag(); }
-            });
-            add(toolsCard, ndRow, MATCH_PARENT, WRAP_CONTENT);
             add(toolsCard, divider(), MATCH_PARENT, 1);
             LinearLayout lgRow = infoRow("سجل النظام", "افتح", ACCENT);
             lgRow.setOnClickListener(new View.OnClickListener() {
@@ -1758,6 +1770,39 @@ public class MainActivity extends Activity {
             add(toolsCard, lgRow, MATCH_PARENT, WRAP_CONTENT);
         }
         add(col, toolsCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        /* the developer switch itself: one switch, technical items appear inline where they belong */
+        LinearLayout devCard = cardBox();
+        LinearLayout devRow = hrow();
+        devRow.setPadding(0, dpx(12), 0, dpx(12));
+        LinearLayout devTxt = new LinearLayout(this);
+        devTxt.setOrientation(LinearLayout.VERTICAL);
+        devTxt.addView(text(this, "وضع مطور", 15, TXT, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        TextView devSub = text(this, devMode ? "المعلومات التقنية ظاهرة" : "المعلومات التقنية مخفية", 11, MUTED, false);
+        devSub.setPadding(0, dpx(4), 0, 0);
+        devTxt.addView(devSub, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams devTxtLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        devTxtLp.weight = 1;
+        devRow.addView(devTxt, devTxtLp);
+        final Toggle devTg = new Toggle(this, devMode);
+        View.OnClickListener devFlip = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                devMode = !devMode;
+                prefs.edit().putBoolean("dev", devMode).apply();
+                devTg.setChecked(devMode);
+                showSettings();
+            }
+        };
+        devTg.setOnClickListener(devFlip);
+        devRow.setOnClickListener(devFlip);
+        devRow.setClickable(true);
+        LinearLayout devHit = new LinearLayout(this);
+        devHit.setGravity(Gravity.CENTER);
+        devHit.addView(devTg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        devHit.setOnClickListener(devFlip);
+        devRow.addView(devHit, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
+        add(devCard, devRow, MATCH_PARENT, WRAP_CONTENT);
+        add(col, devCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         if (devMode) {
         LinearLayout diagCard = cardBox();
@@ -1787,37 +1832,12 @@ public class MainActivity extends Activity {
         add(col, diagCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
         }
 
-        /* the developer switch itself: one switch, technical items appear inline where they belong */
-        LinearLayout devCard = cardBox();
-        LinearLayout devRow = hrow();
-        devRow.setPadding(0, dpx(14), 0, dpx(14));
-        LinearLayout devTxt = new LinearLayout(this);
-        devTxt.setOrientation(LinearLayout.VERTICAL);
-        devTxt.addView(text(this, "وضع مطور", 14, TXT, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        TextView devSub = text(this, devMode ? "المعلومات التقنية ظاهرة" : "المعلومات التقنية مخفية", 11, MUTED, false);
-        devSub.setPadding(0, dpx(4), 0, 0);
-        devTxt.addView(devSub, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        LinearLayout.LayoutParams devTxtLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-        devTxtLp.weight = 1;
-        devRow.addView(devTxt, devTxtLp);
-        final Toggle devTg = new Toggle(this, devMode);
-        devTg.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                devMode = !devMode;
-                prefs.edit().putBoolean("dev", devMode).apply();
-                devTg.setChecked(devMode);
-                showSettings();
-            }
-        });
-        devRow.addView(devTg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
-        add(devCard, devRow, MATCH_PARENT, WRAP_CONTENT);
-        add(col, devCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
-        add(col, label("الباسورد المحفوظ"), MATCH_PARENT, WRAP_CONTENT, dpx(18));
+        add(col, label("الباسورد المحفوظ"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         LinearLayout pw = hrow();
-        pw.setBackground(round(FIELD, 14, this));
-        pw.setPadding(dpx(14), dpx(6), dpx(14), dpx(6));
+        pw.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        pw.setPadding(dpx(16), dpx(4), dpx(16), dpx(4));
         EditText pf = field(CredentialStore.load(this), true);
         pf.setBackground(null);
         pf.setFocusable(false);
@@ -1841,7 +1861,7 @@ public class MainActivity extends Activity {
                 }).start();
             }
         });
-        add(col, out, MATCH_PARENT, WRAP_CONTENT, dpx(18));
+        add(col, out, MATCH_PARENT, WRAP_CONTENT, dpx(12));
     }
 
     /* ------------------------------------------------------------------ confirm */
@@ -1860,7 +1880,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(round(0xFF171B26, 22, this));
         box.setPadding(dpx(20), dpx(20), dpx(20), dpx(16));
-        TextView t = text(this, title, 16, TXT, true);
+        TextView t = text(this, title, 15, TXT, true);
         t.setGravity(Gravity.RIGHT);
         box.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView m = text(this, msg, 13, MUTED, false);
@@ -1870,10 +1890,10 @@ public class MainActivity extends Activity {
 
         LinearLayout row = hrow();
         row.setPadding(0, dpx(18), 0, 0);
-        TextView ok = text(this, okText, 14, 0xFFFFFFFF, true);
+        TextView ok = text(this, okText, 15, 0xFFFFFFFF, true);
         ok.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+                new int[]{0xFF6A5AE0, 0xFF5344C9});
         g.setCornerRadius(dpx(14));
         ok.setBackground(g);
         ok.setPadding(0, dpx(13), 0, dpx(13));
@@ -1887,7 +1907,7 @@ public class MainActivity extends Activity {
         okp.weight = 1;
         row.addView(ok, okp);
 
-        TextView no = text(this, "إلغاء", 14, MUTED, true);
+        TextView no = text(this, "إلغاء", 15, MUTED, true);
         no.setGravity(Gravity.CENTER);
         no.setBackground(roundStroke(0x00FFFFFF, 0xFF262C3A, 14, 1, this));
         no.setPadding(0, dpx(13), 0, dpx(13));
@@ -1918,12 +1938,12 @@ public class MainActivity extends Activity {
     private void doReboot() {
         final LinearLayout page = body(false);
         add(page, header("إعادة التشغيل", null), MATCH_PARENT, WRAP_CONTENT);
-        final TextView st = text(this, "ببعت أمر إعادة التشغيل…", 14, TXT, false);
+        final TextView st = text(this, "ببعت أمر إعادة التشغيل…", 15, TXT, false);
         st.setGravity(Gravity.RIGHT);
         add(page, st, MATCH_PARENT, WRAP_CONTENT, dpx(20));
-        final TextView sub = text(this, "متفصلش الواي فاي، هحاول أرجع لوحدي أول ما الراوتر يقوم.", 12, MUTED, false);
+        final TextView sub = text(this, "متفصلش الواي فاي، هحاول أرجع لوحدي أول ما الراوتر يقوم.", 13, MUTED, false);
         sub.setGravity(Gravity.RIGHT);
-        add(page, sub, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(page, sub, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         final String ip = router.host;
         final String user = prefs.getString("user", "admin");
@@ -2023,7 +2043,7 @@ public class MainActivity extends Activity {
         add(page, header("سجل النظام", null), MATCH_PARENT, WRAP_CONTENT);
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        final TextView note = text(this, "بجيب السجل…", 12.5f, MUTED, false);
+        final TextView note = text(this, "بجيب السجل…", 13f, MUTED, false);
         note.setGravity(Gravity.RIGHT);
         add(page, note, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
@@ -2035,18 +2055,18 @@ public class MainActivity extends Activity {
 
         final String[] raw = {""};
         LinearLayout btns = hrow();
-        TextView ref = text(this, "تحديث", 14, TXT, true);
+        TextView ref = text(this, "تحديث", 15, TXT, true);
         ref.setGravity(Gravity.CENTER);
-        ref.setBackground(round(CARD, 14, this));
-        ref.setPadding(0, dpx(14), 0, dpx(14));
+        ref.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        ref.setPadding(0, dpx(12), 0, dpx(12));
         LinearLayout.LayoutParams r1 = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         r1.weight = 1;
         btns.addView(ref, r1);
 
-        TextView dl = text(this, "تنزيل", 14, ACCENT, true);
+        TextView dl = text(this, "تنزيل", 15, ACCENT, true);
         dl.setGravity(Gravity.CENTER);
-        dl.setBackground(round(CARD, 14, this));
-        dl.setPadding(0, dpx(14), 0, dpx(14));
+        dl.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        dl.setPadding(0, dpx(12), 0, dpx(12));
         dl.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { saveLog(raw[0]); }
         });
@@ -2055,10 +2075,10 @@ public class MainActivity extends Activity {
         r2.setMargins(dpx(10), 0, 0, 0);
         btns.addView(dl, r2);
 
-        TextView back = text(this, "رجوع", 14, MUTED, true);
+        TextView back = text(this, "رجوع", 15, MUTED, true);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(round(CARD, 14, this));
-        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        back.setPadding(0, dpx(12), 0, dpx(12));
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (connected) goTab(tab); else showConnect(); }
         });
@@ -2113,11 +2133,11 @@ public class MainActivity extends Activity {
                             row.setBackground(round(CARD, 12, MainActivity.this));
                             row.setPadding(dpx(12), dpx(10), dpx(12), dpx(10));
                             if (!time.isEmpty()) {
-                                TextView tt = text(MainActivity.this, time, 10.5f, MUTED, false);
+                                TextView tt = text(MainActivity.this, time, 11f, MUTED, false);
                                 tt.setGravity(Gravity.RIGHT);
                                 row.addView(tt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
                             }
-                            TextView bt = text(MainActivity.this, body, 12.5f, TXT, false);
+                            TextView bt = text(MainActivity.this, body, 13f, TXT, false);
                             bt.setGravity(Gravity.RIGHT);
                             bt.setPadding(0, time.isEmpty() ? 0 : dpx(4), 0, 0);
                             row.addView(bt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2151,12 +2171,12 @@ public class MainActivity extends Activity {
     private LinearLayout detRow(String label, String value) {
         LinearLayout r = hrow();
         r.setPadding(0, dpx(12), 0, dpx(12));
-        add(r, text(this, label, 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        add(r, text(this, label, 13f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
         Space s = new Space(this);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
         sp.weight = 1;
         r.addView(s, sp);
-        TextView v = text(this, value, 13.5f, TXT, true);
+        TextView v = text(this, value, 15f, TXT, true);
         v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         r.addView(v, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         return r;
@@ -2178,7 +2198,7 @@ public class MainActivity extends Activity {
         sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(16));
 
         LinearLayout top = hrow();
-        TextView t = text(this, h.name, 17, TXT, true);
+        TextView t = text(this, h.name, 18, TXT, true);
         t.setGravity(Gravity.RIGHT);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         tlp.weight = 1;
@@ -2243,10 +2263,10 @@ public class MainActivity extends Activity {
         sheet.addView(acts, actsLp);
 
 
-        TextView save = text(this, "حفظ الاسم", 14, 0xFFFFFFFF, true);
+        TextView save = text(this, "حفظ الاسم", 15, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+                new int[]{0xFF6A5AE0, 0xFF5344C9});
         g.setCornerRadius(dpx(14));
         save.setBackground(g);
         save.setPadding(0, dpx(13), 0, dpx(13));
@@ -2322,18 +2342,18 @@ public class MainActivity extends Activity {
         LinearLayout warn = new LinearLayout(this);
         warn.setOrientation(LinearLayout.VERTICAL);
         warn.setBackground(roundStroke(0xFF171B26, 0xFF5A4A2A, 16, 1, this));
-        warn.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
-        TextView w1 = text(this, "الموبايل هيفصل عن الواي فاي دلوقتي", 14, 0xFFE8C56A, true);
+        warn.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        TextView w1 = text(this, "الموبايل هيفصل عن الواي فاي دلوقتي", 15, 0xFFE8C56A, true);
         w1.setGravity(Gravity.RIGHT);
         warn.addView(w1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        TextView w2 = text(this, "الاسم والباسورد الجداد اتحفظوا واتنسخوا على الكليبورد. صل الموبايل بالشبكة الجديدة بالباسورد اللي تحت.", 12.5f, MUTED, false);
+        TextView w2 = text(this, "الاسم والباسورد الجداد اتحفظوا واتنسخوا على الكليبورد. صل الموبايل بالشبكة الجديدة بالباسورد اللي تحت.", 13, MUTED, false);
         w2.setGravity(Gravity.RIGHT);
         w2.setPadding(0, dpx(8), 0, 0);
         warn.addView(w2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(page, warn, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         add(page, valueCard("اسم الشبكة", newSsid), MATCH_PARENT, WRAP_CONTENT, dpx(12));
-        add(page, valueCard("الباسورد", newPsk), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(page, valueCard("الباسورد", newPsk), MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         TextView open = bigButton("افتح إعدادات الواي فاي");
         open.setOnClickListener(new View.OnClickListener() {
@@ -2343,35 +2363,35 @@ public class MainActivity extends Activity {
                 } catch (Throwable e) { toast("مقدرتش أفتح الإعدادات"); }
             }
         });
-        add(page, open, MATCH_PARENT, dpx(52), dpx(22));
+        add(page, open, MATCH_PARENT, dpx(52), dpx(24));
 
-        TextView back = text(this, "رجوع", 14, MUTED, true);
+        TextView back = text(this, "رجوع", 15, MUTED, true);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(round(CARD, 14, this));
-        back.setPadding(0, dpx(14), 0, dpx(14));
+        back.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+        back.setPadding(0, dpx(12), 0, dpx(12));
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goTab(2); }
         });
-        add(page, back, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(page, back, MATCH_PARENT, WRAP_CONTENT, dpx(12));
     }
 
     private LinearLayout valueCard(final String label, final String value) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(CARD, 16, this));
-        card.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
-        TextView l = text(this, label, 11.5f, MUTED, false);
+        card.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+        card.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        TextView l = text(this, label, 11f, MUTED, false);
         l.setGravity(Gravity.RIGHT);
         card.addView(l, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         LinearLayout row = hrow();
         row.setPadding(0, dpx(8), 0, 0);
-        TextView v = text(this, value, 16, TXT, true);
+        TextView v = text(this, value, 15, TXT, true);
         v.setGravity(Gravity.RIGHT);
         v.setTextIsSelectable(true);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         vlp.weight = 1;
         row.addView(v, vlp);
-        TextView cp = text(this, "نسخ", 12.5f, ACCENT, false);
+        TextView cp = text(this, "نسخ", 13f, ACCENT, false);
         cp.setGravity(Gravity.CENTER);
         cp.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 10, 1, this));
         cp.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
@@ -2389,8 +2409,8 @@ public class MainActivity extends Activity {
     /** A settings row whose action is a real button on its own; the row itself does nothing. */
     private LinearLayout actionRow(String title, String sub, String btnText, final boolean filled, final Runnable onTap) {
         LinearLayout row = hrow();
-        row.setBackground(round(CARD, 16, this));
-        row.setPadding(dpx(16), dpx(14), dpx(16), dpx(14));
+        row.setBackground(roundStroke(CARD, CARD_STROKE, 16, 1, this));
+        row.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
 
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
@@ -2398,7 +2418,7 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.RIGHT);
         txt.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (sub != null && !sub.isEmpty()) {
-            TextView sb = text(this, sub, 11.5f, MUTED, false);
+            TextView sb = text(this, sub, 11f, MUTED, false);
             sb.setGravity(Gravity.RIGHT);
             sb.setPadding(0, dpx(4), 0, 0);
             txt.addView(sb, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2436,15 +2456,15 @@ public class MainActivity extends Activity {
         /* ---- phone-side ping ---- */
         LinearLayout pingCard = new LinearLayout(this);
         pingCard.setOrientation(LinearLayout.VERTICAL);
-        pingCard.setBackground(round(CARD, 18, this));
-        pingCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+        pingCard.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
+        pingCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(12));
 
         TextView pt = text(this, "سرعة الاستجابة من الموبايل", 15, TXT, true);
         pt.setGravity(Gravity.RIGHT);
         pingCard.addView(pt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView pn = text(this, devMode
                 ? "الفحص ده بيتم من الموبايل نفسه، مش من الراوتر. فحص الراوتر موجود تحت في نفس الشاشة."
-                : "الفحص ده بيتم من الموبايل نفسه، مش من الراوتر.", 11.5f, MUTED, false);
+                : "الفحص ده بيتم من الموبايل نفسه، مش من الراوتر.", 11, MUTED, false);
         pn.setGravity(Gravity.RIGHT);
         pn.setPadding(0, dpx(6), 0, 0);
         pingCard.addView(pn, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2457,12 +2477,12 @@ public class MainActivity extends Activity {
         final int[] count = {4};
         LinearLayout cRow = hrow();
         cRow.setPadding(0, dpx(10), 0, 0);
-        add(cRow, text(this, "عدد المحاولات", 12.5f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        add(cRow, text(this, "عدد المحاولات", 13f, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
         Space cs = new Space(this);
         LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(0, 1);
         cslp.weight = 1;
         cRow.addView(cs, cslp);
-        final TextView cv = text(this, "4", 14, TXT, true);
+        final TextView cv = text(this, "4", 15, TXT, true);
         cv.setPadding(dpx(10), 0, dpx(10), 0);
         cRow.addView(cv, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         LinearLayout minus = circleButton(Icon.MINUS, MUTED);
@@ -2484,10 +2504,10 @@ public class MainActivity extends Activity {
         final TextView pingSum = text(this, "", 13, TXT, true);
         pingSum.setGravity(Gravity.RIGHT);
 
-        TextView go = text(this, "ابدأ الفحص", 14, 0xFFFFFFFF, true);
+        TextView go = text(this, "ابدأ الفحص", 15, 0xFFFFFFFF, true);
         go.setGravity(Gravity.CENTER);
         GradientDrawable gg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF8B7CF8, 0xFF6A5AE0});
+                new int[]{0xFF6A5AE0, 0xFF5344C9});
         gg.setCornerRadius(dpx(14));
         go.setBackground(gg);
         go.setPadding(0, dpx(13), 0, dpx(13));
@@ -2498,7 +2518,7 @@ public class MainActivity extends Activity {
         sumLp.setMargins(0, dpx(12), 0, 0);
         pingCard.addView(pingSum, sumLp);
         pingCard.addView(pingOut, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        add(page, pingCard, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(page, pingCard, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -2512,13 +2532,13 @@ public class MainActivity extends Activity {
         if (devMode) {
         LinearLayout routerCard = new LinearLayout(this);
         routerCard.setOrientation(LinearLayout.VERTICAL);
-        routerCard.setBackground(round(CARD, 18, this));
-        routerCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(14));
+        routerCard.setBackground(roundStroke(CARD, CARD_STROKE, 18, 1, this));
+        routerCard.setPadding(dpx(16), dpx(16), dpx(16), dpx(12));
         TextView rt = text(this, "فحص من الراوتر", 15, TXT, true);
         rt.setGravity(Gravity.RIGHT);
         routerCard.addView(rt, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView rn = text(this, "بيفحص خط DSL واتصال الراوتر بالإنترنت من داخل الراوتر نفسه.",
-                11.5f, MUTED, false);
+                11f, MUTED, false);
         rn.setGravity(Gravity.RIGHT);
         rn.setPadding(0, dpx(6), 0, 0);
         routerCard.addView(rn, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2529,14 +2549,14 @@ public class MainActivity extends Activity {
         listLp.setMargins(0, dpx(12), 0, 0);
         routerCard.addView(list, listLp);
 
-        TextView run = text(this, "ابدأ فحص الراوتر", 14, ACCENT, true);
+        TextView run = text(this, "ابدأ فحص الراوتر", 15, ACCENT, true);
         run.setGravity(Gravity.CENTER);
         run.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 14, 1, this));
         run.setPadding(0, dpx(13), 0, dpx(13));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         rlp.setMargins(0, dpx(12), 0, 0);
         routerCard.addView(run, rlp);
-        add(page, routerCard, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(page, routerCard, MATCH_PARENT, WRAP_CONTENT, dpx(16));
         run.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { runNetDiag(list); }
         });
@@ -2639,9 +2659,9 @@ public class MainActivity extends Activity {
     private void runNetDiag(final LinearLayout list) {
         list.removeAllViews();
         final LinearLayout dslRow = diagRowInner("خط DSL", "بيفحص…", MUTED);
-        add(list, dslRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(list, dslRow, MATCH_PARENT, WRAP_CONTENT, dpx(12));
         final LinearLayout inetRow = diagRowInner("اتصال الراوتر بالإنترنت", "مستني…", MUTED);
-        add(list, inetRow, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        add(list, inetRow, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         new Thread(new Runnable() {
             @Override public void run() {
@@ -2798,9 +2818,9 @@ public class MainActivity extends Activity {
         top.setPadding(0, dpx(14), 0, 0);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView t1 = text(this, "تحديد السرعة", 17, TXT, true);
+        TextView t1 = text(this, "تحديد السرعة", 18, TXT, true);
         t1.setGravity(Gravity.RIGHT);
-        TextView t2 = text(this, h.name + "  •  " + h.ip, 12, MUTED, false);
+        TextView t2 = text(this, h.name + "  •  " + h.ip, 13, MUTED, false);
         t2.setGravity(Gravity.RIGHT);
         t2.setPadding(0, dpx(6), 0, 0);
         titles.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -2824,7 +2844,7 @@ public class MainActivity extends Activity {
         add(sheet, stepper("رفع", up), MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         LinearLayout rowT = hrow();
-        rowT.setBackground(round(FIELD, 14, this));
+        rowT.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
         rowT.setPadding(dpx(14), dpx(12), dpx(14), dpx(12));
         add(rowT, text(this, "مفعل", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
         Space spc = new Space(this);
@@ -2836,7 +2856,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { on[0] = !on[0]; tg.setChecked(on[0]); }
         });
         rowT.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
-        add(sheet, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+        add(sheet, rowT, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         final TextView save = bigButton("حفظ");
         save.setOnClickListener(new View.OnClickListener() {
@@ -2870,8 +2890,8 @@ public class MainActivity extends Activity {
         TextView l = label(label);
         add(wrap, l, MATCH_PARENT, WRAP_CONTENT);
         LinearLayout box = hrow();
-        box.setBackground(round(FIELD, 14, this));
-        box.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
+        box.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        box.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         final TextView v = text(this, value[0] + " Mbps", 15, TXT, true);
         v.setGravity(Gravity.CENTER);
         v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -3045,7 +3065,7 @@ public class MainActivity extends Activity {
             while (down.size() < 18) down.add(0f);
             while (up.size() < 18) up.add(0f);
             tp.setColor(0xFF7C8598);
-            tp.setTextSize(dp(c, 9.5f));
+            tp.setTextSize(dp(c, 11f));
             tp.setAntiAlias(true);
             grid.setColor(0xFF232A38);
             grid.setStrokeWidth(Math.max(1f, dp(c, 1)));

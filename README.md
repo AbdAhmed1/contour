@@ -14,7 +14,7 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v54 (versionCode 54, versionName 5.4)
+## Current build: v55 (versionCode 55, versionName 5.5)
 
 - The twelve UI fixes agreed in review: tab highlight follows the page, «الماك» label, units after the
   number, tab bar clears the system bar, «سرعة الاستجابة» instead of ping jargon, chart bars proportional
@@ -51,6 +51,14 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   poll: re-entering a tab cancels the previous one instead of stacking a second. The BouncyCastle TLS fallback
   now only runs when the request was never sent, so a write cannot be delivered twice. Block, unblock and the
   speed limit confirm every router call by reading it back, and undo the first step if the second one fails.
+- **5.5** — the UI/UX review. One type scale (11 small, 13 label, 15 body, 18 large numbers, 24 titles)
+  and one spacing scale (4/8/12/16/20/24dp) across every screen; cards and fields get a hairline stroke so
+  they read against the background; the connect fields put their label above a full-width field; the
+  developer chip and the connect button use readable colours; the devices hint survives a refresh; the
+  blocklist row loses the dead ban circle and the duplicate permanent badge; the usage chart puts download
+  first like its legend; the settings screen keeps one row per action and puts the developer switch above the
+  developer-only cards. Touch targets for the switches and the eye buttons are 48dp while the shapes they
+  draw stay the same.
 
 Builds are signed with the user's existing debug key so updates install over the previous version. The key
 is not in this repository, and `BUILD.md` documents the build chain without any password, key fingerprint or
