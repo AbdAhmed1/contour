@@ -468,9 +468,16 @@ class Screens {
         add(sheet, periodRow, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         /* amount */
-        final TextView amountV = text(c, quotaText(amount[0]), 18, TXT, true);
-        amountV.setGravity(Gravity.CENTER);
-        amountV.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        final android.widget.EditText amountIn = new android.widget.EditText(c);
+        amountIn.setText(amount[0] <= 0 ? "0" : numText(amount[0]));
+        amountIn.setTextSize(18);
+        amountIn.setTextColor(TXT);
+        amountIn.setBackground(null);
+        amountIn.setSingleLine(true);
+        amountIn.setGravity(Gravity.CENTER);
+        amountIn.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amountIn.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        amountIn.setTextDirection(View.TEXT_DIRECTION_LTR);
         LinearLayout amountBox = a.hrow();
         amountBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
         amountBox.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
@@ -478,24 +485,44 @@ class Screens {
         LinearLayout plus = a.circleButton(Icon.PLUS, MUTED);
         minus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                amount[0] = Math.max(0, amount[0] - 1073741824L);
-                amountV.setText(quotaText(amount[0]));
+                double gb = Math.max(0, Math.round(amount[0] / 1073741824.0) - 1);
+                amount[0] = (long) (gb * 1073741824L);
+                amountIn.setText(numText(amount[0]));
             }
         });
         plus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                amount[0] = Math.min(500L * 1073741824L, amount[0] + 1073741824L);
-                amountV.setText(quotaText(amount[0]));
+                double gb = Math.min(500, Math.round(amount[0] / 1073741824.0) + 1);
+                amount[0] = (long) (gb * 1073741824L);
+                amountIn.setText(numText(amount[0]));
             }
         });
         amountBox.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(0, dpx(40));
         avlp.weight = 1;
-        amountBox.addView(amountV, avlp);
+        amountBox.addView(amountIn, avlp);
+        amountBox.addView(text(c, "جيجا", 13, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         amountBox.addView(plus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+
+        final TextView amountErr = text(c, "من 0 لـ500 جيجا", 11, RED, false);
+        amountErr.setVisibility(View.GONE);
+        amountErr.setPadding(dpx(2), dpx(6), dpx(2), 0);
+
         TextView amountLabel = a.label("الكوتة");
         add(sheet, amountLabel, MATCH_PARENT, WRAP_CONTENT, dpx(16));
-        add(sheet, amountBox, MATCH_PARENT, dpx(52), dpx(8));
+        add(sheet, amountBox, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+        add(sheet, amountErr, MATCH_PARENT, WRAP_CONTENT);
+
+        amountIn.addTextChangedListener(new android.text.TextWatcher() {
+            public void afterTextChanged(android.text.Editable e) {
+                double gb = parseNum(e.toString());
+                boolean bad = Double.isNaN(gb) || gb < 0 || gb > 500;
+                amountErr.setVisibility(bad ? View.VISIBLE : View.GONE);
+                if (!bad) amount[0] = (long) (gb * 1073741824L);
+            }
+            public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
+            public void onTextChanged(CharSequence s2, int x, int y, int z) { }
+        });
 
         LinearLayout quick = a.hrow();
         final long[] presets = {0, 5368709120L, 10737418240L, 21474836480L, 53687091200L};
@@ -511,7 +538,7 @@ class Screens {
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     amount[0] = pv;
-                    amountV.setText(quotaText(amount[0]));
+                    amountIn.setText(numText(amount[0]));
                 }
             });
             quick.addView(ch, chp);
@@ -589,6 +616,13 @@ class Screens {
         TextView save = a.bigButton("حفظ");
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                double typed = parseNum(amountIn.getText().toString());
+                if (Double.isNaN(typed) || typed < 0 || typed > 500) {
+                    amountErr.setVisibility(View.VISIBLE);
+                    a.toast("الكوتة لازم تكون من 0 لـ500 جيجا");
+                    return;
+                }
+                amount[0] = (long) (typed * 1073741824L);
                 UsageStore.Quota nq = a.usage.quota(key);
                 nq.bytes = amount[0];
                 nq.alert50 = a50[0];
@@ -617,6 +651,80 @@ class Screens {
         });
         row.addView(tg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
         return row;
+    }
+
+
+    /* ------------------------------------------------------------------ typed numbers */
+
+    /**
+     * A number you type, with its unit, its allowed range and a clear error. which: 0 minutes,
+     * 1 quota in GB, 2 speed in Mbps, 3 device count. The chips on the same screen are shortcuts
+     * that write into this same value.
+     */
+    private LinearLayout numField(String label, String initial, String unit, final int which,
+                                  final double min, final double max, final String range) {
+        LinearLayout wrap = new LinearLayout(c);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        add(wrap, a.label(label + "  ·  " + unit), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
+        final android.widget.EditText in = new android.widget.EditText(c);
+        in.setText(initial);
+        in.setTextSize(18);
+        in.setTextColor(TXT);
+        in.setHintTextColor(MUTED);
+        in.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
+        in.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        in.setSingleLine(true);
+        in.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        in.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        in.setTextDirection(View.TEXT_DIRECTION_LTR);
+        in.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        add(wrap, in, MATCH_PARENT, dpx(52), dpx(8));
+
+        final TextView err = text(c, "من " + range, 11, RED, false);
+        err.setVisibility(View.GONE);
+        err.setPadding(dpx(2), dpx(6), dpx(2), 0);
+        add(wrap, err, MATCH_PARENT, WRAP_CONTENT);
+
+        in.addTextChangedListener(new android.text.TextWatcher() {
+            public void afterTextChanged(android.text.Editable e) {
+                double v = parseNum(e.toString());
+                boolean bad = Double.isNaN(v) || v < min || v > max;
+                err.setVisibility(bad ? View.VISIBLE : View.GONE);
+                if (!bad) store(which, v);
+            }
+            public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
+            public void onTextChanged(CharSequence s2, int x, int y, int z) { }
+        });
+        return wrap;
+    }
+
+    private static double parseNum(String s) {
+        try {
+            String t = s == null ? "" : s.trim().replace(',', '.').replace('٫', '.');
+            if (t.isEmpty() || t.equals(".")) return Double.NaN;
+            return Double.parseDouble(t);
+        } catch (Exception e) {
+            return Double.NaN;
+        }
+    }
+
+    private void store(int which, double v) {
+        if (which == 0) a.guestMinutes = Math.round(v);
+        else if (which == 1) a.guestQuota = Math.round(v * 1073741824.0);
+        else if (which == 2) a.guestSpeed = Math.round(v);
+        else a.guestDevices = (int) Math.round(v);
+    }
+
+    /** True when the number typed is inside its range; used before creating anything. */
+    private boolean ok(int which, double v, double min, double max) {
+        return !Double.isNaN(v) && v >= min && v <= max;
+    }
+
+    private static String numText(long bytesGb) {
+        double gb = bytesGb / 1073741824.0;
+        if (gb == Math.rint(gb)) return String.valueOf((long) gb);
+        return String.format(Locale.US, "%.1f", gb);
     }
 
     /* ------------------------------------------------------------------ 4. guest access + QR */
@@ -673,31 +781,29 @@ class Screens {
         nameF.setHint("مثال: محمد");
         add(col, nameF, MATCH_PARENT, dpx(52), dpx(8));
 
-        add(col, a.label("المدة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(col, numField("المدة", String.valueOf(a.guestMinutes), "دقيقة", 0, 5, 10080, "5 دقايق لـ7 أيام"),
+                MATCH_PARENT, WRAP_CONTENT);
         add(col, chips(new String[]{"30 دقيقة", "ساعة", "3 ساعات", "يوم"},
                 new long[]{30, 60, 180, 1440}, new long[]{a.guestMinutes}, 0),
                 MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        add(col, a.label("الكوتة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
-        add(col, chips(new String[]{"مفيش", "500 ميجا", "1 جيجا", "5 جيجا"},
-                new long[]{0, 524288000L, 1073741824L, 5368709120L}, new long[]{a.guestQuota}, 1),
+        add(col, numField("الكوتة", numText(a.guestQuota), "جيجا", 1, 0, 500, "0 لـ500 جيجا"),
+                MATCH_PARENT, WRAP_CONTENT);
+        add(col, chips(new String[]{"مفيش", "نص جيجا", "1 جيجا", "5 جيجا"},
+                new long[]{0, 536870912L, 1073741824L, 5368709120L}, new long[]{a.guestQuota}, 1),
                 MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        add(col, a.label("أقصى سرعة"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(col, numField("أقصى سرعة", String.valueOf(a.guestSpeed), "Mbps", 2, 0, 100, "0 لـ100 ميجا"),
+                MATCH_PARENT, WRAP_CONTENT);
         add(col, chips(new String[]{"مفيش", "1", "5", "10"},
                 new long[]{0, 1, 5, 10}, new long[]{a.guestSpeed}, 2),
                 MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        LinearLayout devRow = a.hrow();
-        devRow.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
-        devRow.setPadding(dpx(14), dpx(14), dpx(14), dpx(14));
-        add(devRow, text(c, "عدد الأجهزة", 15, TXT, false), WRAP_CONTENT, WRAP_CONTENT);
-        Space sp = new Space(c);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
-        slp.weight = 1;
-        devRow.addView(sp, slp);
-        devRow.addView(text(c, "جهاز واحد", 13, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        add(col, devRow, MATCH_PARENT, WRAP_CONTENT, dpx(20));
+        add(col, numField("عدد الأجهزة", String.valueOf(a.guestDevices), "جهاز", 3, 1, 10, "جهاز لـ10 أجهزة"),
+                MATCH_PARENT, WRAP_CONTENT);
+        add(col, chips(new String[]{"1", "2", "3", "5"},
+                new long[]{1, 2, 3, 5}, new long[]{a.guestDevices}, 3),
+                MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
         TextView make = a.bigButton("اعمل الإذن واعرض الكود");
         make.setOnClickListener(new View.OnClickListener() {
@@ -710,7 +816,7 @@ class Screens {
                     return;
                 }
                 Invite in = Invite.create(c, name, a.ssid, a.psk, a.guestMinutes,
-                        a.guestQuota, (int) a.guestSpeed, 1);
+                        a.guestQuota, (int) a.guestSpeed, a.guestDevices);
                 if (!in.error.isEmpty()) { a.toast(in.error); return; }
                 a.usage.invites.add(in);
                 a.usage.save(c);
@@ -739,7 +845,8 @@ class Screens {
                 @Override public void onClick(View view) {
                     if (which == 0) a.guestMinutes = v;
                     else if (which == 1) a.guestQuota = v;
-                    else a.guestSpeed = v;
+                    else if (which == 2) a.guestSpeed = v;
+                    else a.guestDevices = (int) v;
                     a.showGuest();
                 }
             });

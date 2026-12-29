@@ -86,3 +86,18 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   block it at the router by MAC. Changing the Wi-Fi password is offered as the fallback.
 - The QR is drawn in-app from the token with the MIT-licensed Nayuki QR generator
   (src/io/nayuki/qrcodegen, one getSize() accessor added). No placeholder image.
+
+## v58 (versionCode 58, versionName 5.8) — scan from the connect screen, typed numbers
+
+- الاتصال now has «امسح كود دعوة» under the status row, before the login card: a guest with an invite
+  does not need the router password. It asks for the camera, opens ScanActivity, decodes the QR with
+  ZXing core (Apache-2.0, vendored in libs/core-3.5.3.jar), and lands on the same إذن ضيف view the
+  waslatbayti:// link opens. The link path is unchanged.
+  If the camera permission is refused the toast names the exact place to grant it; if the camera
+  cannot open, ScanActivity says so on the screen instead of showing a black rectangle.
+- Numbers are typed now, with the chips kept as shortcuts: المدة (minutes, 5..10080), الكوتة (GB,
+  0..500), أقصى سرعة (Mbps, 0..100), عدد الأجهزة (1..10) on ضيف جديد, and الكوتة on the quota sheet
+  (GB, 0..500, the +/- buttons and the presets stay). Each field shows its unit in the label, an
+  error line when the number is out of range, and create/save refuses an invalid number.
+- Decided: the invite carries the device count the owner typed (it was hard-coded to one before);
+  the default is still one device.

@@ -3,6 +3,7 @@ package com.contour.router;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
     boolean usageAccess = false;
     String guestName = "ضيف";
     long guestMinutes = 60, guestQuota = 1073741824L, guestSpeed = 0;
+    int guestDevices = 1;
     private TextView matrixView;
     private String lastDiag = "";
 
@@ -432,6 +434,26 @@ public class MainActivity extends Activity {
         stRow.addView(devBtn, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         add(col, stRow, MATCH_PARENT, WRAP_CONTENT);
 
+        /* a guest with an invite does not need the router login: the code opens their own view */
+        LinearLayout scanBtn = hrow();
+        scanBtn.setGravity(Gravity.CENTER);
+        scanBtn.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 16, 1, this));
+        scanBtn.addView(new Icon(this, Icon.QR, ACCENT, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
+        TextView scanLbl = text(this, "امسح كود دعوة", 15, ACCENT, true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        slp.setMargins(dpx(8), 0, 0, 0);
+        scanBtn.addView(scanLbl, slp);
+        scanBtn.setClickable(true);
+        scanBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { scanInvite(); }
+        });
+        add(col, scanBtn, MATCH_PARENT, dpx(48), dpx(12));
+
+        TextView scanHint = text(this, "معاك كود من صاحب البيت؟ امسحه وادخل على طول من غير باسورد الراوتر.", 11, MUTED, false);
+        scanHint.setGravity(Gravity.CENTER);
+        scanHint.setPadding(0, dpx(8), 0, 0);
+        add(col, scanHint, MATCH_PARENT, WRAP_CONTENT);
+
         if (devMode) {
             matrixView = text(this, "TLS 1.0 + AES128-CBC-SHA", 11, 0xFF9AA4BA, false);
             matrixView.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -564,6 +586,7 @@ public class MainActivity extends Activity {
             }
         });
         add(col, btn, MATCH_PARENT, dpx(54), dpx(8));
+
 
         if (devMode) {
         LinearLayout fileRow = hrow();
@@ -3032,6 +3055,43 @@ public class MainActivity extends Activity {
             }
             throw e;
         }
+    }
+
+    /* ------------------------------------------------------------------ scanning an invite */
+
+    static final int REQ_CAMERA = 51, REQ_SCAN = 52;
+
+    /** Opens the camera scanner, asking for the camera first and saying why if it is refused. */
+    void scanInvite() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
+            return;
+        }
+        try {
+            startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN);
+        } catch (Throwable t) {
+            toast("مش قادر أفتح الكاميرا: " + t.getClass().getSimpleName());
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_CAMERA) return;
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        if (ok) {
+            scanInvite();
+        } else {
+            toast("محتاج إذن الكاميرا عشان أمسح الكود — من إعدادات الموبايل: التطبيقات ← وصلة بيتي ← الأذونات");
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SCAN || res != RESULT_OK || data == null) return;
+        String code = data.getStringExtra("code");
+        Invite in = Invite.parse(this, code);
+        if (!in.error.isEmpty()) { toast(in.error); return; }
+        showInvite(in);
     }
 
     /* ------------------------------------------------------------------ v57: usage, quota, guest */
