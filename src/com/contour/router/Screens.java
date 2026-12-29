@@ -110,6 +110,9 @@ class Screens {
         return r;
     }
 
+    /** Numbers and units keep their reading order inside a right-to-left line. */
+    private static String ltr(String s) { return "\u2066" + s + "\u2069"; }
+
     private static String fmt(long b) {
         if (b < 0) return "—";
         if (b >= 1073741824L) {
@@ -922,8 +925,8 @@ class Screens {
         StringBuilder sb = new StringBuilder("ضيف");
         if (in.expired()) sb.append(" · الوقت خلص");
         else sb.append(" · ").append(in.noExpiry ? "بلا حد للوقت" : "فاضل " + leftText(in.secondsLeft()));
-        sb.append(" · ").append(in.noQuota ? "بلا كوتة" : quotaText(in.quotaBytes));
-        if (!in.noSpeed) sb.append(" · ").append(in.speedMbps).append(" Mbps");
+        sb.append(" · ").append(in.noQuota ? "بلا كوتة" : ltr(quotaText(in.quotaBytes)));
+        if (!in.noSpeed) sb.append(" · ").append(ltr(in.speedMbps + " Mbps"));
         return sb.toString();
     }
 
@@ -1369,7 +1372,7 @@ class Screens {
             noLimit = text(c, "بلا حد", 13, MUTED, true);
             noLimit.setGravity(Gravity.CENTER);
             noLimit.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
-            noLimit.setPadding(dpx(10), 0, dpx(10), 0);
+            noLimit.setPadding(dpx(8), 0, dpx(8), 0);
             noLimit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     /* this one changes the shape of the row (field or note), so it re-renders */
@@ -1386,10 +1389,10 @@ class Screens {
             TextView ch = text(c, labels[i], 13, MUTED, true);
             ch.setGravity(Gravity.CENTER);
             ch.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
-            ch.setPadding(dpx(6), 0, dpx(6), 0);
+            ch.setPadding(dpx(3), 0, dpx(3), 0);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dpx(40));
             p.weight = 1;
-            p.setMargins(dpx(6), 0, 0, 0);
+            p.setMargins(dpx(4), 0, 0, 0);
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     /* picking a number is also picking "there is a limit here" */
@@ -1536,7 +1539,7 @@ class Screens {
         ttl.addView(chip(timeText, timeColor), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         chp.setMargins(dpx(8), 0, 0, 0);
-        ttl.addView(chip(in.noQuota ? "بلا كوتة" : quotaText(in.quotaBytes), ACCENT), chp);
+        ttl.addView(chip(in.noQuota ? "بلا كوتة" : ltr(quotaText(in.quotaBytes)), ACCENT), chp);
         cardBox.addView(ttl, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, cardBox, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 

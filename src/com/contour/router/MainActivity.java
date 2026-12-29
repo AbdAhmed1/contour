@@ -109,7 +109,8 @@ public class MainActivity extends Activity {
     String viewInviteId = "";
     ScrollView pageScroll;
     private LinearLayout devicesCol;
-    private TextView devCountLabel, devUpdatedLabel;
+    private TextView devCountLabel;
+    private String devCount = "", devStamp = "";
     private TextView matrixView;
     private String lastDiag = "";
 
@@ -1197,10 +1198,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         dclp.weight = 1;
         refreshRow.addView(devCountLabel, dclp);
-        devUpdatedLabel = text(this, "آخر تحديث: لسه", 11, MUTED, false);
-        LinearLayout.LayoutParams dul = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        dul.setMargins(0, 0, dpx(8), 0);
-        refreshRow.addView(devUpdatedLabel, dul);
         TextView refresh = text(this, "تحديث", 13, ACCENT, true);
         refresh.setGravity(Gravity.CENTER);
         refresh.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 10, 1, this));
@@ -1318,9 +1315,14 @@ public class MainActivity extends Activity {
     }
 
     private void markRefreshed() {
-        if (devUpdatedLabel == null) return;
-        String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
-        devUpdatedLabel.setText("آخر تحديث: " + t);
+        devStamp = "آخر تحديث "
+                + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
+        paintDevices();
+    }
+
+    private void paintDevices() {
+        if (devCountLabel == null) return;
+        devCountLabel.setText(devStamp.isEmpty() ? devCount : devCount + " · " + devStamp);
     }
 
     private void fillDevices(LinearLayout col) {
@@ -1336,11 +1338,10 @@ public class MainActivity extends Activity {
                     || h.ip.contains(filter) || h.mac.toLowerCase().contains(filter.toLowerCase()))) continue;
             if (h.type == 0) wire.add(h); else wifi.add(h);
         }
-        if (devCountLabel != null) {
-            devCountLabel.setText(filter.isEmpty()
-                    ? online + " جهاز متصل دلوقتي"
-                    : "البحث لاقى " + (wifi.size() + wire.size()) + " من " + online);
-        }
+        devCount = filter.isEmpty()
+                ? online + " جهاز متصل دلوقتي"
+                : "البحث لاقى " + (wifi.size() + wire.size()) + " من " + online;
+        paintDevices();
         if (wifi.isEmpty() && wire.isEmpty()) {
             LinearLayout empty = cardBox();
             TextView t = text(this, filter.isEmpty() ? "مفيش أجهزة متصلة" : "مفيش جهاز فيه «" + filter + "»",
@@ -3415,9 +3416,12 @@ public class MainActivity extends Activity {
         add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout fp = cardBox();
-        add(fp, infoRow("الشهادة المسجلة", Pins.shortForm(Pins.pinned(ip)), GREEN), MATCH_PARENT, WRAP_CONTENT);
+        String was = Pins.shortForm(Pins.pinned(ip));
+        String now = Pins.shortForm(Pins.current(ip));
+        add(fp, infoRow("الشهادة المسجلة", was.isEmpty() ? "لسه ماتسجلتش" : was, was.isEmpty() ? MUTED : GREEN),
+                MATCH_PARENT, WRAP_CONTENT);
         add(fp, divider(), MATCH_PARENT, 1);
-        add(fp, infoRow("الشهادة الجديدة", Pins.shortForm(Pins.current(ip)), RED), MATCH_PARENT, WRAP_CONTENT);
+        add(fp, infoRow("الشهادة الجديدة", now.isEmpty() ? "—" : now, RED), MATCH_PARENT, WRAP_CONTENT);
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
         TextView trust = bigButton("أنا غيرت الراوتر — اثق في الشهادة الجديدة");
