@@ -177,7 +177,7 @@ public class UsageStore {
             JSONArray iv = new JSONArray();
             for (Invite i : invites) {
                 JSONObject j = new JSONObject();
-                j.put("id", i.id); j.put("n", i.guest); j.put("e", i.expiresAt);
+                j.put("id", i.id); j.put("n", i.guest); j.put("e", i.expiresAt); j.put("k", i.code);
                 j.put("q", i.quotaBytes); j.put("sp", i.speedMbps); j.put("d", i.devices);
                 j.put("c", i.createdAt); j.put("tok", i.token); j.put("rv", i.revoked);
                 iv.put(j);
@@ -229,7 +229,7 @@ public class UsageStore {
                 for (int i = 0; i < iv.length(); i++) {
                     JSONObject j = iv.getJSONObject(i);
                     Invite in = new Invite();
-                    in.id = j.optString("id"); in.guest = j.optString("n");
+                    in.id = j.optString("id"); in.guest = j.optString("n"); in.code = j.optString("k");
                     in.expiresAt = j.optLong("e"); in.quotaBytes = j.optLong("q");
                     in.speedMbps = j.optInt("sp"); in.devices = j.optInt("d", 1);
                     in.createdAt = j.optLong("c"); in.token = j.optString("tok");

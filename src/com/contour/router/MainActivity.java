@@ -446,7 +446,7 @@ public class MainActivity extends Activity {
         scanBtn.addView(scanLbl, slp);
         scanBtn.setClickable(true);
         scanBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { scanInvite(); }
+            @Override public void onClick(View v) { inviteWaysIn(); }
         });
         add(col, scanBtn, MATCH_PARENT, dpx(48), dpx(12));
 
@@ -3221,6 +3221,152 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ------------------------------------------------------------------ ways into a guest invite */
+
+    /** «امسح كود دعوة» asks which way: the camera, or a typed code. Never one without the other. */
+    void inviteWaysIn() {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(this, "دخول الضيف", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "امسح الكود بكاميرا الموبايل، أو اكتب الكود القصير اللي مع صاحب البيت.", 13, MUTED, false);
+        sub.setPadding(0, dpx(6), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView scan = bigButton("امسح الكود بالكاميرا");
+        scan.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                scanInvite();
+            }
+        });
+        add(sheet, scan, MATCH_PARENT, dpx(48), dpx(20));
+
+        TextView type = text(this, "اكتب الكود", 15, ACCENT, true);
+        type.setGravity(Gravity.CENTER);
+        type.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 16, 1, this));
+        type.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                typeCodeDialog();
+            }
+        });
+        add(sheet, type, MATCH_PARENT, dpx(48), dpx(12));
+
+        TextView cancel = text(this, "إلغاء", 13, MUTED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpx(14), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(44));
+
+        placeSheet(sheet, 12, 200);
+    }
+
+    /** Typing the six-character code, or pasting the full invite, both land on the same guest view. */
+    void typeCodeDialog() {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(this, "اكتب الكود", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "ستة حروف وأرقام، من غير O أو 0 أو I أو 1. ولو معاك الكود الطويل بتاع الإذن، الصقه برضه.", 13, MUTED, false);
+        sub.setPadding(0, dpx(6), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        final EditText in = field("", false);
+        in.setHint("ABC123");
+        in.setTextSize(18);
+        in.setGravity(Gravity.CENTER);
+        in.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        in.setTextDirection(View.TEXT_DIRECTION_LTR);
+        add(sheet, in, MATCH_PARENT, dpx(56), dpx(16));
+
+        final TextView err = text(this, "", 11, RED, false);
+        err.setVisibility(View.GONE);
+        err.setPadding(dpx(2), dpx(6), dpx(2), 0);
+        add(sheet, err, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView go = bigButton("افتح الإذن");
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String typed = in.getText().toString().trim();
+                String problem = openTypedInvite(typed);
+                if (problem == null) {
+                    overlay.setVisibility(View.GONE);
+                } else {
+                    err.setText(problem);
+                    err.setVisibility(View.VISIBLE);
+                }
+            }
+        });
+        add(sheet, go, MATCH_PARENT, dpx(48), dpx(16));
+
+        TextView cancel = text(this, "إلغاء", 13, MUTED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpx(14), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(44));
+
+        placeSheet(sheet, 12, 160);
+    }
+
+    /**
+     * Resolves what was typed. A full invite (waslatbayti://...) is checked exactly like a scanned
+     * one. A six-character code is looked up in this phone's invites, which is what makes it work
+     * without a camera; a guest's phone does not hold the invite, so it is told to use the QR or the
+     * long code instead of being left guessing.
+     */
+    String openTypedInvite(String typed) {
+        String t = typed == null ? "" : typed.trim();
+        if (t.isEmpty()) return "اكتب الكود الأول";
+        if (t.startsWith(Invite.PREFIX)) {
+            Invite in = Invite.parse(this, t);
+            if (!in.error.isEmpty()) return in.error;
+            showInvite(in);
+            return null;
+        }
+        if (Invite.looksLikeCode(t)) {
+            String want = Invite.normalizeCode(t);
+            for (int i = usage.invites.size() - 1; i >= 0; i--) {
+                Invite in = usage.invites.get(i);
+                if (in.revoked || in.expired()) continue;
+                if (want.equals(Invite.normalizeCode(in.code))) {
+                    showInvite(in);
+                    return null;
+                }
+            }
+            return "الكود ده مش موجود على الموبايل ده. الكود القصير بيتفتح على موبايل صاحب البيت؛ استخدم الـQR أو الكود الطويل.";
+        }
+        return "الكود لازم 6 حروف وأرقام، أو كود الإذن الطويل اللي بيبدأ بـ waslatbayti://";
+    }
+
     /* ------------------------------------------------------------------ scanning an invite */
 
     static final int REQ_CAMERA = 51, REQ_SCAN = 52;
@@ -3252,6 +3398,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req != REQ_SCAN || res != RESULT_OK || data == null) return;
+        if (data.getBooleanExtra("type_instead", false)) { typeCodeDialog(); return; }
         String code = data.getStringExtra("code");
         Invite in = Invite.parse(this, code);
         if (!in.error.isEmpty()) { toast(in.error); return; }

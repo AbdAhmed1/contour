@@ -7,6 +7,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.view.Gravity;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -44,6 +47,10 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
     private volatile boolean busy = false;
     private volatile boolean done = false;
     private final MultiFormatReader reader = new MultiFormatReader();
+    private boolean torchOn = false;
+    private int zoom = 100;                 /* Camera.Parameters zoom, 100 = none */
+    private GestureDetector taps;
+    private ScaleGestureDetector pinch;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -54,6 +61,28 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         root.setBackgroundColor(BG);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         setContentView(root);
+
+        taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onSingleTapUp(MotionEvent e) {
+                focusHere();
+                return true;
+            }
+        });
+        pinch = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                Camera cam = camera;
+                if (cam == null) return false;
+                try {
+                    Camera.Parameters p = cam.getParameters();
+                    if (!p.isZoomSupported()) return false;
+                    int max = p.getMaxZoom();
+                    zoom = (int) Math.max(100, Math.min(100 + max, zoom * d.getScaleFactor()));
+                    p.setZoom(Math.max(0, Math.min(max, zoom - 100)));
+                    cam.setParameters(p);
+                } catch (Throwable ignored) { }
+                return true;
+            }
+        });
 
         surface = new SurfaceView(this);
         root.addView(surface, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
@@ -97,10 +126,70 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         status.setPadding(0, dp(this, 16), 0, 0);
         overlay.addView(status, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+        buttons.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        final TextView torch = text(this, "الكشاف", 13, MUTED, true);
+        torch.setGravity(Gravity.CENTER);
+        torch.setBackground(roundStroke(0x00FFFFFF, STROKE, 12, 1, this));
+        torch.setPadding(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 12));
+        torch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Camera cam = camera;
+                if (cam == null) return;
+                try {
+                    Camera.Parameters p = cam.getParameters();
+                    if (p.getFlashMode() == null) { status.setText("الموبايل ده مفيهوش كشاف"); return; }
+                    torchOn = !torchOn;
+                    p.setFlashMode(torchOn ? Camera.Parameters.FLASH_MODE_TORCH
+                            : Camera.Parameters.FLASH_MODE_OFF);
+                    cam.setParameters(p);
+                    torch.setTextColor(torchOn ? ACCENT : MUTED);
+                    torch.setBackground(roundStroke(torchOn ? 0xFF1B1A2E : 0x00FFFFFF,
+                            torchOn ? ACCENT : STROKE, 12, 1, ScanActivity.this));
+                } catch (Throwable t) {
+                    status.setText("الكشاف مش شغال على الكاميرا دي");
+                }
+            }
+        });
+        buttons.addView(torch, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(this, 44)));
+
+        TextView typeInstead = text(this, "اكتب الكود", 13, ACCENT, true);
+        typeInstead.setGravity(Gravity.CENTER);
+        typeInstead.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, this));
+        typeInstead.setPadding(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 12));
+        typeInstead.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent out = new Intent();
+                out.putExtra("type_instead", true);
+                setResult(RESULT_OK, out);
+                finish();
+            }
+        });
+        LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(this, 44));
+        tlp2.setMargins(dp(this, 10), 0, 0, 0);
+        buttons.addView(typeInstead, tlp2);
+        overlay.addView(buttons, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        TextView zoomHint = text(this, "قرّب بإصبعين، ودوس على الشاشة عشان تركّز", 11, MUTED, false);
+        zoomHint.setGravity(Gravity.CENTER);
+        zoomHint.setPadding(0, dp(this, 10), 0, dp(this, 10));
+        overlay.addView(zoomHint, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
         View spacer2 = new View(this);
         LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(MATCH_PARENT, 0);
         sp2.weight = 1;
         overlay.addView(spacer2, sp2);
+
+        root.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                pinch.onTouchEvent(e);
+                taps.onTouchEvent(e);
+                return true;
+            }
+        });
 
         TextView hint = text(this, "الكود بيوصّلك بالواي فاي ويعرّفك فاضل لك قد إيه.", 11, MUTED, false);
         hint.setGravity(Gravity.CENTER);
@@ -200,6 +289,29 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
                 }
             }
         });
+    }
+
+    /** Focuses on the middle of the frame once, then hands control back to continuous focus. */
+    private void focusHere() {
+        final Camera cam = camera;
+        if (cam == null) return;
+        try {
+            Camera.Parameters p = cam.getParameters();
+            if (!Camera.Parameters.FOCUS_MODE_AUTO.equals(p.getFocusMode())
+                    && !Camera.Parameters.FOCUS_MODE_MACRO.equals(p.getFocusMode())) {
+                p.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);
+                cam.setParameters(p);
+            }
+            cam.autoFocus(new Camera.AutoFocusCallback() {
+                @Override public void onAutoFocus(boolean ok, Camera c) {
+                    try {
+                        Camera.Parameters q = c.getParameters();
+                        q.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+                        c.setParameters(q);
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
     }
 
     private void deliver(String text) {

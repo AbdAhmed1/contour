@@ -29,6 +29,8 @@ public class Invite {
     public static final String PREFIX = SCHEME + "://invite/1.";
 
     public String id = "", guest = "", ssid = "", psk = "";
+    /** Six characters, no lookalikes: typed instead of scanning. It is part of the invite, not a secret. */
+    public String code = "";
     public long expiresAt = 0;     /* epoch seconds */
     public long quotaBytes = 0;    /* 0 = no quota */
     public int speedMbps = 0;      /* 0 = no cap */
@@ -40,6 +42,34 @@ public class Invite {
     public String error = "";
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    /* no O/0, I/1: the ones people mistype when reading a code aloud or off a screen */
+    private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    public static String newCode() {
+        SecureRandom r = new SecureRandom();
+        StringBuilder sb = new StringBuilder(6);
+        for (int i = 0; i < 6; i++) sb.append(CODE_ALPHABET.charAt(r.nextInt(CODE_ALPHABET.length())));
+        return sb.toString();
+    }
+
+    /** Uppercases and strips spaces/dashes, so a typed code matches whatever way it was written. */
+    public static String normalizeCode(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = Character.toUpperCase(s.charAt(i));
+            if (ch == ' ' || ch == '-' || ch == '_') continue;
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    public static boolean looksLikeCode(String s) {
+        String n = normalizeCode(s);
+        if (n.length() != 6) return false;
+        for (int i = 0; i < n.length(); i++) if (CODE_ALPHABET.indexOf(n.charAt(i)) < 0) return false;
+        return true;
+    }
 
     private static String secret(Context c) {
         String s = c.getSharedPreferences("contour", Context.MODE_PRIVATE).getString("invite_secret", "");
@@ -80,6 +110,7 @@ public class Invite {
                                 long minutes, long quotaBytes, int speedMbps, int devices) {
         Invite in = new Invite();
         in.id = "INV-" + Long.toString(System.currentTimeMillis() % 100000000L, 36).toUpperCase();
+        in.code = newCode();
         in.guest = guest;
         in.ssid = ssid;
         in.psk = psk;
@@ -92,6 +123,7 @@ public class Invite {
             JSONObject o = new JSONObject();
             o.put("v", 1);
             o.put("i", in.id);
+            o.put("k", in.code);
             o.put("n", in.guest);
             o.put("s", in.ssid);
             o.put("p", in.psk);
@@ -125,6 +157,7 @@ public class Invite {
         try {
             JSONObject o = new JSONObject(unb64(payload));
             in.id = o.optString("i");
+            in.code = o.optString("k");
             in.guest = o.optString("n");
             in.ssid = o.optString("s");
             in.psk = o.optString("p");

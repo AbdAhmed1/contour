@@ -990,6 +990,36 @@ class Screens {
         qlp.gravity = Gravity.CENTER_HORIZONTAL;
         cardBox.addView(qr, qlp);
 
+        /* the short code: same invite as the QR, for a guest who would rather type it */
+        if (in.code != null && !in.code.isEmpty()) {
+            TextView codeBox = text(c, in.code, 24, TXT, true);
+            codeBox.setGravity(Gravity.CENTER);
+            codeBox.setLetterSpacing(0.28f);
+            codeBox.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            codeBox.setTextDirection(View.TEXT_DIRECTION_LTR);
+            codeBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
+            codeBox.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+            LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            cblp.setMargins(0, dpx(14), 0, 0);
+            cardBox.addView(codeBox, cblp);
+
+            TextView codeHint = muted("الكود ده يتكتب في التطبيق بدل ما تمسح", 11);
+            codeHint.setGravity(Gravity.CENTER);
+            codeHint.setPadding(0, dpx(6), 0, 0);
+            cardBox.addView(codeHint, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            TextView copyCode = text(c, "انسخ الكود", 13, ACCENT, true);
+            copyCode.setGravity(Gravity.CENTER);
+            copyCode.setPadding(0, dpx(8), 0, 0);
+            copyCode.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    a.setClip(in.code);
+                    a.toast("الكود اتنسخ");
+                }
+            });
+            cardBox.addView(copyCode, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(40)));
+        }
+
         TextView code = text(c, in.id, 11, MUTED, false);
         code.setGravity(Gravity.CENTER);
         code.setPadding(0, dpx(10), 0, 0);

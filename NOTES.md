@@ -120,3 +120,19 @@ Rules picked where the brief was open (local-only, no cloud, no account):
 - body() adds the tab bar height plus the system inset to the bottom padding of every screen, and the
   connect screen keeps its own padding plus the inset, so the اتصال button and the guest screen's
   last chip row and create button scroll clear of the tab bar and the gesture area.
+
+## v60 (versionCode 60, versionName 6.0) — a code you can type, and a scanner you can drive
+
+- Every invite now carries a six-character code (alphabet without O/0/I/1), stored inside the invite
+  payload and in the local invite list, shown under the QR with «انسخ الكود» and the line that it can
+  be typed instead of scanning.
+- «امسح كود دعوة» on the connect screen now asks first: camera, or type the code. «اكتب الكود» also
+  sits on the scanner screen, so the camera is never a trap.
+- The typed box takes either the six-character code or the full waslatbayti:// invite; a full invite
+  goes through exactly the same parse/verify path as a scanned one.
+  Known limit: the six-character code is resolved against the invites stored on this phone. The
+  owner's phone holds them, a guest's phone does not, so on a guest's phone the code says plainly to
+  use the QR or the long invite. Carrying SSID + password + limits needs far more than six characters,
+  and there is no server to look a code up.
+- Scanner: torch toggle, pinch-to-zoom (camera zoom range), tap-to-focus (one-shot auto focus, then
+  back to continuous), plus the zoom/focus hint line.
