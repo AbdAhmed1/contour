@@ -110,3 +110,7 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   it threw the user home. It now opens a device picker sheet (name, IP, MAC, احظر per row); closing
   it comes back to الحظر, and when the router session is closed it says so in the sheet instead of
   navigating.
+- Sheets can no longer leave the screen: one placement rule (placeSheet) gives every sheet the
+  space between the top and the nav bar + system inset, and the body scrolls. The quota sheet pins
+  its save button in a footer that stays on screen; the others keep the action at the end of the
+  scroll. Checked at 360x640dp with the sheets open.

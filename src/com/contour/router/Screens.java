@@ -417,17 +417,26 @@ class Screens {
         LinearLayout sheet = new LinearLayout(c);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, c));
-        sheet.setPadding(dpx(18), dpx(10), dpx(18), dpx(18));
+        sheet.setPadding(dpx(18), dpx(10), dpx(18), dpx(8));
 
+        /* the sheet fills the space above the nav bar, its body scrolls, and the save button sits
+           in a footer that is always on screen */
+        LinearLayout shell = new LinearLayout(c);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        shell.setBackground(round(0xFF171B26, 24, c));
         ScrollView sc = new ScrollView(c);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        sp.gravity = Gravity.BOTTOM;
-        sp.bottomMargin = dpx(12);
-        sp.topMargin = dpx(30);
-        overlay.addView(sc, sp);
+        LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(MATCH_PARENT, 0);
+        svlp.weight = 1;
+        shell.addView(sc, svlp);
+        LinearLayout footer = new LinearLayout(c);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        footer.setPadding(dpx(18), dpx(8), dpx(18), dpx(18));
+        shell.addView(footer, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        a.placeSheet(shell, 0, 40);
 
         View grip = new View(c);
         grip.setBackground(round(0xFF2A3040, 4, c));
@@ -707,7 +716,7 @@ class Screens {
                 a.afterQuotaChange(host, at100[0], speed[0]);
             }
         });
-        add(sheet, save, MATCH_PARENT, dpx(52), dpx(20));
+        add(footer, save, MATCH_PARENT, dpx(52), dpx(8));
     }
 
     private LinearLayout toggleRow(String label, final boolean[] state) {

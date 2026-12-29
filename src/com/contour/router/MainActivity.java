@@ -1450,11 +1450,7 @@ public class MainActivity extends Activity {
 
         ScrollView sc = new ScrollView(this);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        bp.gravity = Gravity.BOTTOM;
-        bp.bottomMargin = dpx(12);
-        bp.topMargin = dpx(30);
-        overlay.addView(sc, bp);
+        placeSheet(sc, 0, 30);
     }
 
     private void fillPicker(LinearLayout list) {
@@ -2527,10 +2523,7 @@ public class MainActivity extends Activity {
 
         ScrollView sc = new ScrollView(this);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        bp.gravity = Gravity.CENTER;
-        bp.setMargins(dpx(16), 0, dpx(16), 0);
-        overlay.addView(sc, bp);
+        placeSheet(sc, 16, 0);
     }
 
     /* ------------------------------------------------------------------ wifi saved card */
@@ -3019,12 +3012,7 @@ public class MainActivity extends Activity {
         ScrollView sc = new ScrollView(this);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        sp.gravity = Gravity.BOTTOM;
-        int navH = (nav != null && nav.getVisibility() == View.VISIBLE) ? dpx(68) : 0;
-        sp.bottomMargin = navH + dpx(12);
-        sp.topMargin = dpx(30);
-        overlay.addView(sc, sp);
+        placeSheet(sc, 0, 30);
 
         View grip = new View(this);
         grip.setBackground(round(0xFF2A3040, 4, this));
@@ -3271,6 +3259,17 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------------ v57: usage, quota, guest */
 
+    /**
+     * Puts a sheet inside the overlay so it can never leave the screen: it fills the space above
+     * the nav bar and the system inset, and scrolls when the content does not fit.
+     */
+    void placeSheet(View content, int sideDp, int topDp) {
+        int navH = (nav != null && nav.getVisibility() == View.VISIBLE) ? dpx(68) : 0;
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT);
+        sp.setMargins(dpx(sideDp), dpx(topDp), dpx(sideDp), navH + navInset + dpx(8));
+        overlay.addView(content, sp);
+    }
+
     FrameLayout overlay() { return overlay; }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -3491,11 +3490,7 @@ public class MainActivity extends Activity {
 
         ScrollView sc = new ScrollView(this);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        bp.gravity = Gravity.BOTTOM;
-        bp.bottomMargin = dpx(12);
-        bp.topMargin = dpx(30);
-        overlay.addView(sc, bp);
+        placeSheet(sc, 0, 30);
     }
 
     /** Joining the guest's Wi-Fi from the token: system dialog on 10+, clipboard on older phones. */
