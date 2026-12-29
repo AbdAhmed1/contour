@@ -990,41 +990,62 @@ class Screens {
         qlp.gravity = Gravity.CENTER_HORIZONTAL;
         cardBox.addView(qr, qlp);
 
-        /* the short code: same invite as the QR, for a guest who would rather type it */
-        if (in.code != null && !in.code.isEmpty()) {
-            TextView codeBox = text(c, in.code, 24, TXT, true);
+        /* one code, and it carries the whole invite: copy it or share it, never read it aloud */
+        final String longCode = in.longCode(a);
+        if (!longCode.isEmpty()) {
+            TextView codeBox = text(c, longCode, 11, TXT, false);
+            codeBox.setTypeface(android.graphics.Typeface.MONOSPACE);
             codeBox.setGravity(Gravity.CENTER);
-            codeBox.setLetterSpacing(0.28f);
             codeBox.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             codeBox.setTextDirection(View.TEXT_DIRECTION_LTR);
-            codeBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
-            codeBox.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+            codeBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 12, 1, c));
+            codeBox.setPadding(dpx(12), dpx(10), dpx(12), dpx(10));
             LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             cblp.setMargins(0, dpx(14), 0, 0);
             cardBox.addView(codeBox, cblp);
 
-            TextView codeHint = muted("الكود ده يتكتب في التطبيق بدل ما تمسح", 11);
+            TextView codeHint = muted("كود الضيف: انسخه أو ابعتهوله، وهو يلصقه في التطبيق", 11);
             codeHint.setGravity(Gravity.CENTER);
-            codeHint.setPadding(0, dpx(6), 0, 0);
+            codeHint.setPadding(0, dpx(8), 0, 0);
             cardBox.addView(codeHint, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
+            LinearLayout codeActs = a.hrow();
             TextView copyCode = text(c, "انسخ الكود", 13, ACCENT, true);
             copyCode.setGravity(Gravity.CENTER);
-            copyCode.setPadding(0, dpx(8), 0, 0);
+            copyCode.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, c));
+            copyCode.setPadding(0, dpx(12), 0, dpx(12));
             copyCode.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    a.setClip(in.code);
-                    a.toast("الكود اتنسخ");
+                    a.setClip(longCode);
+                    a.toast("كود الضيف اتنسخ");
                 }
             });
-            cardBox.addView(copyCode, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(40)));
-        }
+            LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(0, dpx(48));
+            cclp.weight = 1;
+            codeActs.addView(copyCode, cclp);
 
-        TextView code = text(c, in.id, 11, MUTED, false);
-        code.setGravity(Gravity.CENTER);
-        code.setPadding(0, dpx(10), 0, 0);
-        code.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        cardBox.addView(code, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView shareCode = text(c, "شارك", 13, TXT, true);
+            shareCode.setGravity(Gravity.CENTER);
+            shareCode.setBackground(roundStroke(0x00FFFFFF, STROKE, 12, 1, c));
+            shareCode.setPadding(0, dpx(12), 0, dpx(12));
+            shareCode.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { a.shareCode(longCode, in); }
+            });
+            LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(0, dpx(48));
+            sclp.weight = 1;
+            sclp.setMargins(dpx(10), 0, 0, 0);
+            codeActs.addView(shareCode, sclp);
+            LinearLayout.LayoutParams calp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+            calp.setMargins(0, dpx(10), 0, 0);
+            cardBox.addView(codeActs, calp);
+
+            if (in.code != null && !in.code.isEmpty()) {
+                TextView quick = muted("كود سريع على الموبايل ده بس: " + in.code, 11);
+                quick.setGravity(Gravity.CENTER);
+                quick.setPadding(0, dpx(10), 0, 0);
+                cardBox.addView(quick, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            }
+        }
 
         LinearLayout ttl = a.hrow();
         ttl.setGravity(Gravity.CENTER);
@@ -1145,8 +1166,6 @@ class Screens {
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("أقصى سرعة", in.speedMbps > 0 ? in.speedMbps + " Mbps" : "مفيش", TXT),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("الكود", in.id, MUTED), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         if (in.expired()) {

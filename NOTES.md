@@ -136,3 +136,16 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   and there is no server to look a code up.
 - Scanner: torch toggle, pinch-to-zoom (camera zoom range), tap-to-focus (one-shot auto focus, then
   back to continuous), plus the zoom/focus hint line.
+
+## v61 (versionCode 61, versionName 6.1) — one self-contained code
+
+- The invite carries one long code (InviteCode): version byte, id, expiry, quota in MB, speed cap,
+  device count, guest name, SSID and password, plus a truncated HMAC, written in Crockford base32
+  (no I, L, O, U) and grouped four characters per group with dashes. Around 106 characters, small and
+  monospace on the invite screen with «انسخ الكود» and «شارك» (a plain text share intent) instead of
+  a big box. The grey INV id is gone from both the invite screen and the guest view: one code only.
+- Decoding ignores case, dashes, spaces and newlines and folds O->0, I/L->1, U->V, so a paste out of
+  WhatsApp parses. The typed box takes the long code, the waslatbayti:// link, or the six-character
+  quick code; all three land on the same guest view.
+- The six-character code stays as a shortcut that only resolves on the phone holding the invite, and
+  is labelled «كود سريع على الموبايل ده بس» so it never reads as the guest path.

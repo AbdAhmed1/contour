@@ -181,5 +181,10 @@ public class Invite {
         return Math.max(0, left);
     }
 
+    /** The whole invite as one copyable code: what a guest pastes into WhatsApp and back. */
+    public String longCode(Context c) {
+        return InviteCode.encode(c, this);
+    }
+
     public String idOr(String fallback) { return id == null || id.isEmpty() ? fallback : id; }
 }

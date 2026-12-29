@@ -3273,7 +3273,7 @@ public class MainActivity extends Activity {
         });
         add(sheet, cancel, MATCH_PARENT, dpx(44));
 
-        placeSheet(sheet, 12, 200);
+        placeSheetWrap(sheet, 12, 120);
     }
 
     /** Typing the six-character code, or pasting the full invite, both land on the same guest view. */
@@ -3294,12 +3294,12 @@ public class MainActivity extends Activity {
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "اكتب الكود", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
-        TextView sub = text(this, "ستة حروف وأرقام، من غير O أو 0 أو I أو 1. ولو معاك الكود الطويل بتاع الإذن، الصقه برضه.", 13, MUTED, false);
+        TextView sub = text(this, "الصق كود الضيف اللي وصلك (بالحروف والشرطات زي ما هو)، أو الكود الطويل بتاع الإذن، أو الكود السريع لو انت على الموبايل اللي عمل الإذن.", 13, MUTED, false);
         sub.setPadding(0, dpx(6), 0, 0);
         add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
 
         final EditText in = field("", false);
-        in.setHint("ABC123");
+        in.setHint("042F-63V7-...");
         in.setTextSize(18);
         in.setGravity(Gravity.CENTER);
         in.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -3334,7 +3334,7 @@ public class MainActivity extends Activity {
         });
         add(sheet, cancel, MATCH_PARENT, dpx(44));
 
-        placeSheet(sheet, 12, 160);
+        placeSheetWrap(sheet, 12, 120);
     }
 
     /**
@@ -3344,7 +3344,7 @@ public class MainActivity extends Activity {
      * long code instead of being left guessing.
      */
     String openTypedInvite(String typed) {
-        String t = typed == null ? "" : typed.trim();
+        String t = typed == null ? "" : typed.trim().replace("\n", "").replace("\r", "");
         if (t.isEmpty()) return "اكتب الكود الأول";
         if (t.startsWith(Invite.PREFIX)) {
             Invite in = Invite.parse(this, t);
@@ -3352,7 +3352,14 @@ public class MainActivity extends Activity {
             showInvite(in);
             return null;
         }
-        if (Invite.looksLikeCode(t)) {
+        /* the long code: everything the guest needs, no server and no camera */
+        if (InviteCode.looksLikeCode(t)) {
+            Invite coded = InviteCode.decode(this, t);
+            if (coded == null) return "الكود مش مقروء — اتأكد إنك نسخته كله، من غير ما تنقص حرف";
+            showInvite(coded);
+            return null;
+        }
+        if (Invite.looksLikeCode(t) && t.length() == 6) {
             String want = Invite.normalizeCode(t);
             for (int i = usage.invites.size() - 1; i >= 0; i--) {
                 Invite in = usage.invites.get(i);
@@ -3418,6 +3425,15 @@ public class MainActivity extends Activity {
         overlay.addView(content, sp);
     }
 
+    /** A short sheet: it hugs its content and sits above the nav bar instead of filling the screen. */
+    void placeSheetWrap(View content, int sideDp, int topDp) {
+        int navH = (nav != null && nav.getVisibility() == View.VISIBLE) ? dpx(68) : 0;
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        sp.gravity = Gravity.BOTTOM;
+        sp.setMargins(dpx(sideDp), dpx(topDp), dpx(sideDp), navH + navInset + dpx(8));
+        overlay.addView(content, sp);
+    }
+
     FrameLayout overlay() { return overlay; }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -3463,6 +3479,20 @@ public class MainActivity extends Activity {
             if (h.mac != null && h.mac.equalsIgnoreCase(mac)) return h.name;
         }
         return mac == null ? "جهاز" : mac;
+    }
+
+    /** Hands the code to whatever he uses to talk to the guest. */
+    void shareCode(String code, Invite in) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, "كود الضيف بتاع وصلة بيتي:\n" + code
+                    + "\n\nافتح التطبيق، اختار «اكتب الكود»، والصق الكود.");
+            startActivity(Intent.createChooser(send, "ابعت كود الضيف"));
+        } catch (Throwable t) {
+            setClip(code);
+            toast("مش قادر أفتح المشاركة — الكود اتنسخ");
+        }
     }
 
     /* ------------------------------------------------------------------ measurement */
