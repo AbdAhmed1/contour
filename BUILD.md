@@ -67,6 +67,24 @@ $BT/apksigner verify build/app-signed.apk
 - A v2 code is refused with a message saying it came from an older build; invites stored by a build
   before 65 have no network credentials saved, so they are marked stale and the screens say so.
 
+## Renders without a device
+`render/` holds a plain-Java Robolectric project that draws the real screens to PNG. No Android Gradle
+plugin, no emulator: it compiles `src/` against `android.jar` and runs the activity under Robolectric
+with native graphics at 360x800dp / xxhdpi (1080x2400 px).
+```
+# once: androidx.test ships as .aar, which a plain java project cannot put on a classpath
+mkdir -p render/libs && for a in monitor/1.7.2/monitor-1.7.2 core/1.6.1/core-1.6.1 runner/1.6.2/runner-1.6.2; do
+  n=$(basename $a); curl -sSL -o /tmp/$n.aar https://maven.google.com/androidx/test/$a.aar
+  (cd /tmp && mkdir -p x$n && cd x$n && unzip -qo /tmp/$n.aar classes.jar && cp classes.jar ../../workspace/contour/render/libs/$n.jar 2>/dev/null || cp classes.jar /workspace/contour/render/libs/$n.jar)
+done
+ANDROID_JAR=/path/to/platforms/android-35/android.jar gradle -p render test
+# PNGs land in render/build/renders
+```
+`render/src/test/java/com/contour/router/RenderTest.java` drives the activity into each screen, so a
+screen added later needs one more `shoot(...)` call there. It renders with Robolectric's own font
+metrics, which are wider than a phone's: text that just fits on the device can look crowded here, so
+read the renders for layout and wording, not for exact spacing.
+
 ## Router certificate (from build 65)
 - The router serves a self-signed certificate, so there is no CA chain and no hostname to check. The
   public key is remembered on the first successful handshake (`Pins`) and any later key that differs

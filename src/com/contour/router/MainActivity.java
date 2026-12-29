@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
     long guestMinutes = 60, guestQuota = 1073741824L, guestSpeed = 0;
     int guestDevices = 1;
     String inviteRole = "guest";
-    boolean guestNoExpiry = false, guestNoQuota = false, guestNoSpeed = false;
+    boolean guestNoExpiry = false, guestNoQuota = false, guestNoSpeed = true;
     /* which of the three invite screens is up: the list, one invite's code, or the new-invite form */
     boolean guestForm = false;
     String viewInviteId = "";
@@ -1150,12 +1150,14 @@ public class MainActivity extends Activity {
         final LinearLayout col = body(true);
         add(col, header("الأجهزة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
 
-        /* one search field with a clear button inside it, so an empty result is never a dead end */
+        /* one search field with a clear button inside it, so an empty result is never a dead end.
+           The placeholder is its own TextView: an EditText hint is not drawn by every renderer, and
+           the field has to say what it is for even when it is empty. */
         LinearLayout search = hrow();
         search.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
         search.setPadding(dpx(6), 0, dpx(14), 0);
         final EditText sf = new EditText(this);
-        sf.setHint("بحث بالاسم أو العنوان");
+        sf.setHint("دوّر على جهاز بالاسم أو العنوان");
         sf.setText(filter);
         sf.setTextSize(14);
         sf.setTextColor(TXT);
@@ -1175,39 +1177,52 @@ public class MainActivity extends Activity {
                 fillDevices(col);
             }
         });
+        final TextView placeholder = text(this, "دوّر على جهاز بالاسم أو العنوان", 14, MUTED, false);
+        placeholder.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        placeholder.setPadding(dpx(12), 0, 0, 0);
+        placeholder.setVisibility(filter.isEmpty() ? View.VISIBLE : View.GONE);
+        placeholder.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                placeholder.setVisibility(View.GONE);
+                sf.requestFocus();
+            }
+        });
         sf.addTextChangedListener(new TextWatcher() {
             public void afterTextChanged(Editable s) {
                 filter = s.toString();
                 clear.setVisibility(filter.isEmpty() ? View.GONE : View.VISIBLE);
+                placeholder.setVisibility(filter.isEmpty() ? View.VISIBLE : View.GONE);
                 fillDevices(col);
             }
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
         });
-        LinearLayout.LayoutParams sfp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        LinearLayout.LayoutParams sfp = new LinearLayout.LayoutParams(0, MATCH_PARENT);
         sfp.weight = 1;
-        search.addView(sf, sfp);
+        FrameLayout fieldWrap = new FrameLayout(this);
+        fieldWrap.addView(sf, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        fieldWrap.addView(placeholder, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        search.addView(fieldWrap, sfp);
         search.addView(clear, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
         search.addView(new Icon(this, Icon.SEARCH, MUTED, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
         add(col, search, MATCH_PARENT, dpx(46), dpx(12));
 
         /* what the search is showing, and when the list was last read from the router */
-        LinearLayout refreshRow = hrow();
-        refreshRow.setPadding(0, dpx(4), 0, 0);
         devCountLabel = text(this, "", 11, MUTED, false);
-        LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-        dclp.weight = 1;
-        refreshRow.addView(devCountLabel, dclp);
-        TextView refresh = text(this, "تحديث", 13, ACCENT, true);
+        devCountLabel.setPadding(0, dpx(6), 0, 0);
+        add(col, devCountLabel, MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout refreshRow = hrow();
+        TextView refresh = text(this, "تحديث القائمة", 13, ACCENT, true);
         refresh.setGravity(Gravity.CENTER);
         refresh.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 10, 1, this));
-        refresh.setPadding(dpx(12), dpx(4), dpx(12), dpx(4));
+        refresh.setPadding(dpx(14), dpx(6), dpx(14), dpx(6));
         refresh.setMinHeight(dpx(48));
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { refreshHostsNow(); }
         });
         refreshRow.addView(refresh, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        add(col, refreshRow, MATCH_PARENT, WRAP_CONTENT);
+        add(col, refreshRow, MATCH_PARENT, WRAP_CONTENT, dpx(6));
 
         TextView hint = text(this, "اضغط على اسم أي جهاز لتغييره", 11, MUTED, false);
         hint.setGravity(Gravity.RIGHT);
@@ -2790,17 +2805,24 @@ public class MainActivity extends Activity {
 
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setMinimumWidth(0);
         TextView t = text(this, title, 15, TXT, false);
         t.setGravity(Gravity.RIGHT);
+        /* two lines then an ellipsis: a wider font makes this row taller, never overlapped */
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         txt.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         if (sub != null && !sub.isEmpty()) {
             TextView sb = text(this, sub, 11f, MUTED, false);
             sb.setGravity(Gravity.RIGHT);
+            sb.setMaxLines(2);
+            sb.setEllipsize(android.text.TextUtils.TruncateAt.END);
             sb.setPadding(0, dpx(4), 0, 0);
             txt.addView(sb, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         tlp.weight = 1;
+        tlp.setMargins(0, 0, dpx(12), 0);
         row.addView(txt, tlp);
 
         TextView btn = text(this, btnText, 13, filled ? 0xFFFFFFFF : RED, true);
@@ -2813,11 +2835,16 @@ public class MainActivity extends Activity {
         } else {
             btn.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, this));
         }
-        btn.setPadding(dpx(16), dpx(11), dpx(16), dpx(11));
+        btn.setPadding(dpx(12), dpx(11), dpx(12), dpx(11));
+        btn.setMinWidth(dpx(96));
+        btn.setMaxWidth(dpx(116));
+        btn.setMaxLines(2);
+        btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
         btn.setContentDescription(title);
         btn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onTap.run(); }
         });
+        row.setClipChildren(true);
         row.addView(btn, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         return row;
     }

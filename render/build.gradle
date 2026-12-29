@@ -1,0 +1,33 @@
+// Renders the app's screens to PNG without a device: plain-Java Robolectric, no Android Gradle plugin.
+//   ANDROID_JAR=/path/to/android.jar gradle -p render test
+// Output: render/build/renders/*.png (override with -Drender.out=/some/dir)
+plugins { id 'java' }
+repositories {
+    mavenCentral()
+    maven { url 'https://maven.google.com' }
+}
+def AJ = System.getenv('ANDROID_JAR') ?: '/path/to/platforms/android-35/android.jar'
+def app = "${rootDir}/.."
+dependencies {
+    compileOnly files(AJ)
+    compileOnly fileTree(dir: "${app}/libs", include: '*.jar')
+    testImplementation files(AJ)
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation fileTree(dir: "${app}/libs", include: '*.jar')
+    /* androidx.test ships as an .aar, which a plain java project cannot put on a classpath:
+       drop monitor's classes.jar in render/libs once (see BUILD.md). */
+    testImplementation fileTree(dir: "${rootDir}/libs", include: '*.jar')
+}
+sourceSets {
+    main { java { srcDirs = ["${app}/src"] } }
+    test { java { srcDirs = ['src/test/java'] } }
+}
+allprojects { tasks.withType(JavaCompile) { options.encoding = 'UTF-8'; sourceCompatibility = '1.8'; targetCompatibility = '1.8' } }
+test {
+    useJUnit()
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo1.maven.org/maven2'
+    systemProperty 'render.out', System.getProperty('render.out', "${rootDir}/build/renders")
+    testLogging { showStandardStreams = true }
+    maxHeapSize = '1g'
+}
