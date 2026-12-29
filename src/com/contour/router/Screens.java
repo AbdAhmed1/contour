@@ -99,11 +99,15 @@ class Screens {
     private LinearLayout kv(String label, String value, int valueColor) {
         LinearLayout r = a.hrow();
         r.setPadding(0, dpx(8), 0, dpx(8));
-        add(r, text(c, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        /* the label owns the space the value does not need, so the two can never meet, whatever
+           the font measures the text at */
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        llp.weight = 1;
+        /* both sides: the gap has to exist in either direction */
+        llp.setMargins(dpx(10), 0, dpx(10), 0);
+        r.addView(text(c, label, 13, MUTED, false), llp);
         Space sp = new Space(c);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, 1);
-        slp.weight = 1;
-        r.addView(sp, slp);
+        r.addView(sp, new LinearLayout.LayoutParams(dpx(2), 1));
         TextView v = text(c, value, 15, valueColor, true);
         v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         r.addView(v, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
@@ -162,8 +166,10 @@ class Screens {
         add(sub, chip(UsageStore.periodName(), ACCENT), WRAP_CONTENT, WRAP_CONTENT);
         TextView src = muted(a.usage.measuredSource.isEmpty()
                 ? "لسه مفيش قياس في الفترة دي" : "مقاس على الموبايل ده", 11);
-        LinearLayout.LayoutParams srcp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        srcp.setMargins(0, 0, dpx(8), 0);
+        /* weighted, not wrap_content: a long line wraps instead of running into the chip */
+        LinearLayout.LayoutParams srcp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        srcp.weight = 1;
+        srcp.setMargins(dpx(10), 0, dpx(10), 0);
         sub.addView(src, srcp);
         add(col, sub, MATCH_PARENT, WRAP_CONTENT, dpx(4));
 
@@ -272,11 +278,15 @@ class Screens {
         TextView alT = text(c, "التنبيهات", 15, TXT, true);
         LinearLayout.LayoutParams alTp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         alTp.weight = 1;
-        alTp.setMargins(dpx(10), 0, 0, 0);
+        /* a gap on both sides of the label: whichever way the row resolves, the chip cannot
+           land on the last letter */
+        alTp.setMargins(dpx(10), 0, dpx(10), 0);
         alRow.addView(alT, alTp);
         int unread = a.usage.unreadAlerts();
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        chipLp.setMargins(dpx(10), 0, dpx(10), 0);
         alRow.addView(chip(unread > 0 ? String.valueOf(unread) : "مفيش",
-                unread > 0 ? 0xFFF0B429 : MUTED), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+                unread > 0 ? 0xFFF0B429 : MUTED), chipLp);
         alCard.addView(alRow, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(28)));
         alCard.setClickable(true);
         alCard.setOnClickListener(new View.OnClickListener() {

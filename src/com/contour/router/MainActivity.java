@@ -2127,11 +2127,14 @@ public class MainActivity extends Activity {
     private LinearLayout kvRow(String label, String value) {
         LinearLayout r = hrow();
         r.setPadding(0, dpx(16), 0, dpx(16));
-        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        /* the label takes what the value leaves and wraps inside it, with a real gap between them:
+           no font metric can put the value on top of the label's last letter */
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        llp.weight = 1;
+        llp.setMargins(dpx(10), 0, dpx(10), 0);
+        r.addView(text(this, label, 13, MUTED, false), llp);
         Space s = new Space(this);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
-        sp.weight = 1;
-        r.addView(s, sp);
+        r.addView(s, new LinearLayout.LayoutParams(dpx(2), 1));
         add(r, valueText(text(this, value, 15, TXT, true), value), WRAP_CONTENT, WRAP_CONTENT);
         return r;
     }
@@ -3245,11 +3248,14 @@ public class MainActivity extends Activity {
     private LinearLayout infoRow(String label, String value, int valueColor) {
         LinearLayout r = hrow();
         r.setPadding(0, dpx(16), 0, dpx(16));
-        add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
+        /* the label takes what the value leaves and wraps inside it, with a real gap between them:
+           no font metric can put the value on top of the label's last letter */
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        llp.weight = 1;
+        llp.setMargins(0, 0, dpx(10), 0);
+        r.addView(text(this, label, 13, MUTED, false), llp);
         Space s = new Space(this);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, 1);
-        sp.weight = 1;
-        r.addView(s, sp);
+        r.addView(s, new LinearLayout.LayoutParams(dpx(2), 1));
         if (valueColor == GREEN) {
             View dot = new View(this);
             dot.setBackground(circle(GREEN, this));
