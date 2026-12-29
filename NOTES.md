@@ -149,3 +149,44 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   quick code; all three land on the same guest view.
 - The six-character code stays as a shortcut that only resolves on the phone holding the invite, and
   is labelled «كود سريع على الموبايل ده بس» so it never reads as the guest path.
+
+## v62 — بلا حد (unlimited) on invites, and عضو البيت (house member)
+
+Requested from device testing: an invite with no time limit, no data quota and no
+speed cap, and a permanent "house member" role that is not a guest.
+
+### بلا حد on a guest invite
+Each of المدة / الكوتة / أقصى سرعة gets a «بلا حد» chip next to the numbers.
+Picking a number clears that flag for that row; picking «بلا حد» hides the number
+field and shows "بلا حد — مفيش رقم بيتحسب على البُعد ده". عدد الأجهزة stays
+numeric (1..10): an invite always covers a countable number of phones.
+
+Model: `Invite.noExpiry / noQuota / noSpeed`; `Invite.create(...)` treats a
+minutes/quota/speed value <= 0 as unlimited too, so an unlimited invite can never
+be stored as "0 minutes" and read back as expired or as a zero quota.
+
+Wire format: `InviteCode` VERSION 2 adds one flags byte (noExpiry, noQuota,
+noSpeed, member). Old builds check the version byte and refuse a v2 code with
+"الكود مش مقروء" instead of guessing — a v61-or-older phone will not show an
+unlimited invite as expired or as zero.
+
+### عضو البيت
+Role lives on the invite (`Invite.role`), separate from duration/quota/speed.
+Forced permanent and one device. Own list on the devices screen («أعضاء البيت»,
+badge count, «شيله» to remove). Member view header says «عضو البيت» and «دائم»
+instead of a countdown, with «بلا حد» for quota and speed, plus a note of what a
+member can and cannot do.
+
+Enforcement is UI-level only. The app hides block / Wi-Fi name / Wi-Fi password /
+router-login actions from a member's phone, and the member cannot touch another
+member. The router has one admin password and no per-account model, so anyone who
+knows that password can still do all of it from a browser. Members are not slot
+counted (guests are not either).
+
+### Devices screen
+`devicesBase` now records how many fixed children the screen added before the
+live list, so the refresh loop trims only its own rows (a fixed child count broke
+when the members section was present). Blocked-devices count is a badge like the
+section counters.
+
+Build: versionCode 62 / versionName 6.2. sha256 2dd3f816f312def44e343cd84ef6027efc7eea3e652abcf7f18322d8772ec43b

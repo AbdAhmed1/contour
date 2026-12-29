@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
     /* One live poll per screen: re-entering a tab cancels the old one instead of stacking a second. */
     private Runnable devicesLoop, usageLoop;
     private String filter = "";
+    /* how many fixed children the devices screen puts above the live list */
+    private int devicesBase = 4;
     private SharedPreferences prefs;
     /* v57: usage, quotas and invites live on this phone only. */
     UsageStore usage;
@@ -100,6 +102,8 @@ public class MainActivity extends Activity {
     String guestName = "ضيف";
     long guestMinutes = 60, guestQuota = 1073741824L, guestSpeed = 0;
     int guestDevices = 1;
+    String inviteRole = "guest";
+    boolean guestNoExpiry = false, guestNoQuota = false, guestNoSpeed = false;
     private TextView matrixView;
     private String lastDiag = "";
 
@@ -1166,8 +1170,14 @@ public class MainActivity extends Activity {
         bllp.weight = 1;
         bllp.setMargins(dpx(10), 0, 0, 0);
         blockedRow.addView(bl, bllp);
-        blockedRow.addView(text(this, String.valueOf(blocked.size()), 13, MUTED, false),
-                new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        TextView blockedCount = text(this, String.valueOf(blocked.size()), 13, MUTED, false);
+        blockedCount.setGravity(Gravity.CENTER);
+        blockedCount.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+        blockedCount.setMinWidth(dpx(26));
+        blockedCount.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
+        LinearLayout.LayoutParams bclp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        bclp.setMargins(0, 0, dpx(10), 0);
+        blockedRow.addView(blockedCount, bclp);
         blockedRow.addView(text(this, "‹", 24, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         blockedRow.setClickable(true);
         blockedRow.setOnClickListener(new View.OnClickListener() {
@@ -1175,6 +1185,37 @@ public class MainActivity extends Activity {
         });
         add(col, blockedRow, MATCH_PARENT, dpx(48), dpx(10));
 
+        LinearLayout membersCard = cardBox();
+        int members = 0;
+        for (final Invite in : new ArrayList<Invite>(usage.invites)) {
+            if (!in.isMember() || in.revoked) continue;
+            members++;
+            LinearLayout row = hrow();
+            row.setPadding(0, dpx(12), 0, dpx(12));
+            LinearLayout txtm = new LinearLayout(this);
+            txtm.setOrientation(LinearLayout.VERTICAL);
+            txtm.addView(text(this, in.guest, 15, TXT, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView tag = text(this, "عضو البيت · دائم", 11, MUTED, false);
+            tag.setPadding(0, dpx(4), 0, 0);
+            txtm.addView(tag, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            LinearLayout.LayoutParams tmlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            tmlp.weight = 1;
+            row.addView(txtm, tmlp);
+            TextView remove = text(this, "شيله", 13, RED, true);
+            remove.setPadding(dpx(10), dpx(8), dpx(10), dpx(8));
+            remove.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { revokeInvite(in); }
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            add(membersCard, row, MATCH_PARENT, WRAP_CONTENT);
+            if (members > 0) add(membersCard, divider(), MATCH_PARENT, 1);
+        }
+        if (members > 0) {
+            add(col, sectionRow("أعضاء البيت", String.valueOf(members)), MATCH_PARENT, WRAP_CONTENT);
+            add(col, membersCard, MATCH_PARENT, WRAP_CONTENT, dpx(4));
+        }
+
+        devicesBase = col.getChildCount();
         fillDevices(col);
 
         if (devicesLoop != null) ui.removeCallbacks(devicesLoop);
@@ -1199,7 +1240,7 @@ public class MainActivity extends Activity {
     }
 
     private void fillDevices(LinearLayout col) {
-        while (col.getChildCount() > 4) col.removeViewAt(col.getChildCount() - 1);
+        while (col.getChildCount() > devicesBase) col.removeViewAt(col.getChildCount() - 1);
         List<Host> wifi = new ArrayList<Host>();
         List<Host> wire = new ArrayList<Host>();
         for (Host h : hosts) {

@@ -22,7 +22,9 @@ public class InviteCode {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; /* Crockford: no I, L, O, U */
-    private static final byte VERSION = 1;
+    /* v2 adds a flags byte for «بلا حد». A v1 build refuses a v2 code outright (it checks the
+       version), which is the honest failure: it cannot show unlimited as expired or as zero. */
+    private static final byte VERSION = 2;
     private static final int MAC_BYTES = 8;
 
     /* ------------------------------------------------------------------ encode */
@@ -31,6 +33,8 @@ public class InviteCode {
         try {
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             body.write(VERSION);
+            body.write((in.noExpiry ? 1 : 0) | (in.noQuota ? 2 : 0) | (in.noSpeed ? 4 : 0)
+                    | (in.isMember() ? 8 : 0));
             body.write(idBytes(in.id));
             writeInt(body, in.expiresAt);
             writeInt(body, Math.max(0, in.quotaBytes / 1048576L)); /* MB keeps 500 GB in 4 bytes */
@@ -147,6 +151,11 @@ public class InviteCode {
 
             Invite in = new Invite();
             int p = 1;
+            int flags = payload[p++] & 0xFF;
+            in.noExpiry = (flags & 1) != 0;
+            in.noQuota = (flags & 2) != 0;
+            in.noSpeed = (flags & 4) != 0;
+            in.role = (flags & 8) != 0 ? "member" : "guest";
             int idh = ((payload[p] & 0xFF) << 24) | ((payload[p + 1] & 0xFF) << 16)
                     | ((payload[p + 2] & 0xFF) << 8) | (payload[p + 3] & 0xFF);
             p += 4;

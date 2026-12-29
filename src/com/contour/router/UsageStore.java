@@ -180,6 +180,8 @@ public class UsageStore {
                 j.put("id", i.id); j.put("n", i.guest); j.put("e", i.expiresAt); j.put("k", i.code);
                 j.put("q", i.quotaBytes); j.put("sp", i.speedMbps); j.put("d", i.devices);
                 j.put("c", i.createdAt); j.put("tok", i.token); j.put("rv", i.revoked);
+                j.put("ne", i.noExpiry); j.put("nq", i.noQuota); j.put("ns", i.noSpeed);
+                j.put("role", i.role);
                 iv.put(j);
             }
             o.put("invites", iv);
@@ -234,6 +236,10 @@ public class UsageStore {
                     in.speedMbps = j.optInt("sp"); in.devices = j.optInt("d", 1);
                     in.createdAt = j.optLong("c"); in.token = j.optString("tok");
                     in.revoked = j.optBoolean("rv");
+                    in.noExpiry = j.optBoolean("ne"); in.noQuota = j.optBoolean("nq");
+                    in.noSpeed = j.optBoolean("ns");
+                    in.role = j.optString("role", "guest");
+                    if (in.noExpiry) in.expiresAt = 0;
                     invites.add(in);
                 }
             }

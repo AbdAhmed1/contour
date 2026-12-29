@@ -36,6 +36,12 @@ public class Invite {
     public int speedMbps = 0;      /* 0 = no cap */
     public int devices = 1;
     public long createdAt = 0;
+    /** «بلا حد»: a distinct state, never a zero that could be read as expired or empty. */
+    public boolean noExpiry = false, noQuota = false, noSpeed = false;
+    /** "guest" or "member": a member of the household is permanent and is not a guest slot. */
+    public String role = "guest";
+
+    public boolean isMember() { return "member".equals(role); }
     public String token = "";
     public boolean signed = false;  /* signature matched this install's secret */
     public boolean revoked = false;
@@ -108,6 +114,13 @@ public class Invite {
     /** Builds the signed token for a new invite. */
     public static Invite create(Context c, String guest, String ssid, String psk,
                                 long minutes, long quotaBytes, int speedMbps, int devices) {
+        return create(c, guest, ssid, psk, minutes, quotaBytes, speedMbps, devices, "guest");
+    }
+
+    public static Invite create(Context c, String guest, String ssid, String psk,
+                                long minutes, long quotaBytes, int speedMbps, int devices, String role) {
+        /* minutes <= 0, quota 0 and speed 0 mean «بلا حد» on that dimension */
+
         Invite in = new Invite();
         in.id = "INV-" + Long.toString(System.currentTimeMillis() % 100000000L, 36).toUpperCase();
         in.code = newCode();
@@ -115,9 +128,14 @@ public class Invite {
         in.ssid = ssid;
         in.psk = psk;
         in.createdAt = System.currentTimeMillis() / 1000L;
-        in.expiresAt = in.createdAt + Math.max(1, minutes) * 60L;
-        in.quotaBytes = quotaBytes;
-        in.speedMbps = speedMbps;
+        in.role = "member".equals(role) ? "member" : "guest";
+        if (in.isMember()) { minutes = 0; quotaBytes = 0; speedMbps = 0; devices = 1; }
+        in.noExpiry = minutes <= 0;
+        in.noQuota = quotaBytes <= 0;
+        in.noSpeed = speedMbps <= 0;
+        in.expiresAt = in.noExpiry ? 0 : in.createdAt + minutes * 60L;
+        in.quotaBytes = in.noQuota ? 0 : quotaBytes;
+        in.speedMbps = in.noSpeed ? 0 : speedMbps;
         in.devices = Math.max(1, devices);
         try {
             JSONObject o = new JSONObject();
@@ -132,6 +150,8 @@ public class Invite {
             o.put("sp", in.speedMbps);
             o.put("d", in.devices);
             o.put("c", in.createdAt);
+            o.put("u", (in.noExpiry ? 1 : 0) | (in.noQuota ? 2 : 0) | (in.noSpeed ? 4 : 0));
+            o.put("r", in.role);
             String payload = b64(o.toString());
             in.token = PREFIX + payload + "." + sign(c, payload);
             in.signed = true;
@@ -166,6 +186,11 @@ public class Invite {
             in.speedMbps = o.optInt("sp");
             in.devices = Math.max(1, o.optInt("d", 1));
             in.createdAt = o.optLong("c");
+            int u = o.optInt("u", 0);
+            in.noExpiry = (u & 1) != 0 || in.expiresAt <= 0;
+            in.noQuota = (u & 2) != 0 || in.quotaBytes <= 0;
+            in.noSpeed = (u & 4) != 0 || in.speedMbps <= 0;
+            in.role = "member".equals(o.optString("r", "guest")) ? "member" : "guest";
         } catch (Exception e) {
             in.error = "الإذن مش مقروء";
         }
@@ -173,10 +198,11 @@ public class Invite {
     }
 
     public boolean expired() {
-        return expiresAt > 0 && System.currentTimeMillis() / 1000L > expiresAt;
+        return !noExpiry && expiresAt > 0 && System.currentTimeMillis() / 1000L > expiresAt;
     }
 
     public long secondsLeft() {
+        if (noExpiry) return -1;
         long left = expiresAt - System.currentTimeMillis() / 1000L;
         return Math.max(0, left);
     }

@@ -810,6 +810,56 @@ class Screens {
         return String.format(Locale.US, "%.1f", gb);
     }
 
+
+    /** One dimension: «بلا حد» is a choice like any other, and the field only exists when it is not. */
+    private LinearLayout unlimitedRow(int which, String label, boolean unlimited, long value,
+                                      String unit, double min, double max, String range) {
+        LinearLayout wrap = new LinearLayout(c);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout row = a.hrow();
+        TextView l = a.label(label);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        llp.weight = 1;
+        row.addView(l, llp);
+        final TextView noLimit = text(c, "بلا حد", 13, unlimited ? ACCENT : MUTED, true);
+        noLimit.setGravity(Gravity.CENTER);
+        noLimit.setBackground(roundStroke(unlimited ? 0xFF1B1A2E : 0x00FFFFFF,
+                unlimited ? ACCENT : STROKE, 10, 1, c));
+        noLimit.setPadding(dpx(14), dpx(10), dpx(14), dpx(10));
+        noLimit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean now = !unlimitedFlag(which);
+                setUnlimited(which, now);
+                a.showGuest();
+            }
+        });
+        row.addView(noLimit, new LinearLayout.LayoutParams(WRAP_CONTENT, dpx(40)));
+        add(wrap, row, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
+        if (unlimited) {
+            TextView note = muted("بلا حد — مفيش رقم بيتحسب على البُعد ده", 11);
+            note.setPadding(dpx(2), dpx(6), dpx(2), 0);
+            add(wrap, note, MATCH_PARENT, WRAP_CONTENT);
+        } else {
+            String initial = which == 1 ? numText(value) : String.valueOf(value);
+            add(wrap, numField("", initial, unit, which, min, max, range), MATCH_PARENT, WRAP_CONTENT);
+        }
+        return wrap;
+    }
+
+    private boolean unlimitedFlag(int which) {
+        if (which == 0) return a.guestNoExpiry;
+        if (which == 1) return a.guestNoQuota;
+        return a.guestNoSpeed;
+    }
+
+    private void setUnlimited(int which, boolean on) {
+        if (which == 0) a.guestNoExpiry = on;
+        else if (which == 1) a.guestNoQuota = on;
+        else a.guestNoSpeed = on;
+    }
+
     /* ------------------------------------------------------------------ 4. guest access + QR */
 
     /** The real QR: the module grid comes from the token itself, drawn here, no placeholder image. */
@@ -859,35 +909,74 @@ class Screens {
         intro.setPadding(0, dpx(6), 0, 0);
         add(col, intro, MATCH_PARENT, WRAP_CONTENT);
 
-        add(col, a.label("اسم الضيف"), MATCH_PARENT, WRAP_CONTENT, dpx(20));
+        /* who is this for: a guest (limited, temporary) or a member of the house (permanent) */
+        add(col, a.label("مين ده؟"), MATCH_PARENT, WRAP_CONTENT, dpx(20));
+        final boolean member = "member".equals(a.inviteRole);
+        LinearLayout roles = a.hrow();
+        String[] roleLabels = {"ضيف", "عضو البيت"};
+        String[] roleKeys = {"guest", "member"};
+        for (int i = 0; i < roleLabels.length; i++) {
+            final String key = roleKeys[i];
+            boolean on = key.equals(a.inviteRole);
+            TextView ch = text(c, roleLabels[i], 13, on ? ACCENT : MUTED, true);
+            ch.setGravity(Gravity.CENTER);
+            ch.setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF, on ? ACCENT : STROKE, 10, 1, c));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dpx(44));
+            lp.weight = 1;
+            if (i > 0) lp.setMargins(dpx(8), 0, 0, 0);
+            ch.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    a.inviteRole = key;
+                    a.showGuest();
+                }
+            });
+            roles.addView(ch, lp);
+        }
+        add(col, roles, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+        add(col, a.label(member ? "اسم العضو" : "اسم الضيف"), MATCH_PARENT, WRAP_CONTENT, dpx(20));
         final android.widget.EditText nameF = a.field(a.guestName, false);
         nameF.setHint("مثال: محمد");
         add(col, nameF, MATCH_PARENT, dpx(52), dpx(8));
 
-        add(col, numField("المدة", String.valueOf(a.guestMinutes), "دقيقة", 0, 5, 10080, "5 دقايق لـ7 أيام"),
-                MATCH_PARENT, WRAP_CONTENT);
-        add(col, chips(new String[]{"30 دقيقة", "ساعة", "3 ساعات", "يوم"},
-                new long[]{30, 60, 180, 1440}, new long[]{a.guestMinutes}, 0),
-                MATCH_PARENT, WRAP_CONTENT, dpx(8));
+        if (member) {
+            LinearLayout sum = card();
+            sum.addView(kv("المدة", "دائم — لحد ما تشيله", TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            sum.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+            sum.addView(kv("الكوتة", "بلا حد", TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            sum.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+            sum.addView(kv("أقصى سرعة", "بلا حد", TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            sum.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+            sum.addView(kv("الأجهزة", "1", MUTED), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            add(col, sum, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+            TextView memberNote = muted("عضو البيت مش ضيف: مش بياخد مكان حد، ومش بيقدر يحظر جهاز ولا يغيّر باسورد الواي فاي ولا بيانات الراوتر.", 11);
+            memberNote.setPadding(0, dpx(10), 0, 0);
+            add(col, memberNote, MATCH_PARENT, WRAP_CONTENT);
+        } else {
+            add(col, unlimitedRow(0, "المدة", a.guestNoExpiry, a.guestMinutes, "دقيقة", 5, 10080, "5 دقايق لـ7 أيام"),
+                    MATCH_PARENT, WRAP_CONTENT);
+            add(col, chips(new String[]{"30 دقيقة", "ساعة", "3 ساعات", "يوم"},
+                    new long[]{30, 60, 180, 1440}, new long[]{a.guestMinutes}, 0),
+                    MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        add(col, numField("الكوتة", numText(a.guestQuota), "جيجا", 1, 0, 500, "0 لـ500 جيجا"),
-                MATCH_PARENT, WRAP_CONTENT);
-        add(col, chips(new String[]{"مفيش", "نص جيجا", "1 جيجا", "5 جيجا"},
-                new long[]{0, 536870912L, 1073741824L, 5368709120L}, new long[]{a.guestQuota}, 1),
-                MATCH_PARENT, WRAP_CONTENT, dpx(8));
+            add(col, unlimitedRow(1, "الكوتة", a.guestNoQuota, a.guestQuota, "جيجا", 0, 500, "0 لـ500 جيجا"),
+                    MATCH_PARENT, WRAP_CONTENT);
+            add(col, chips(new String[]{"نص جيجا", "1 جيجا", "5 جيجا"},
+                    new long[]{536870912L, 1073741824L, 5368709120L}, new long[]{a.guestQuota}, 1),
+                    MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        add(col, numField("أقصى سرعة", String.valueOf(a.guestSpeed), "Mbps", 2, 0, 100, "0 لـ100 ميجا"),
-                MATCH_PARENT, WRAP_CONTENT);
-        add(col, chips(new String[]{"مفيش", "1", "5", "10"},
-                new long[]{0, 1, 5, 10}, new long[]{a.guestSpeed}, 2),
-                MATCH_PARENT, WRAP_CONTENT, dpx(8));
+            add(col, unlimitedRow(2, "أقصى سرعة", a.guestNoSpeed, a.guestSpeed, "Mbps", 0, 100, "0 لـ100 ميجا"),
+                    MATCH_PARENT, WRAP_CONTENT);
+            add(col, chips(new String[]{"1", "5", "10"},
+                    new long[]{1, 5, 10}, new long[]{a.guestSpeed}, 2),
+                    MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
-        add(col, numField("عدد الأجهزة", String.valueOf(a.guestDevices), "جهاز", 3, 1, 10, "جهاز لـ10 أجهزة"),
-                MATCH_PARENT, WRAP_CONTENT);
-        add(col, chips(new String[]{"1", "2", "3", "5"},
-                new long[]{1, 2, 3, 5}, new long[]{a.guestDevices}, 3),
-                MATCH_PARENT, WRAP_CONTENT, dpx(8));
-
+            add(col, numField("عدد الأجهزة", String.valueOf(a.guestDevices), "جهاز", 3, 1, 10, "جهاز لـ10 أجهزة"),
+                    MATCH_PARENT, WRAP_CONTENT);
+            add(col, chips(new String[]{"1", "2", "3", "5"},
+                    new long[]{1, 2, 3, 5}, new long[]{a.guestDevices}, 3),
+                    MATCH_PARENT, WRAP_CONTENT, dpx(8));
+        }
         TextView make = a.bigButton("اعمل الإذن واعرض الكود");
         make.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -904,8 +993,12 @@ class Screens {
                     a.toast("محتاج أقرا اسم الواي فاي الأول — افتح الشبكة");
                     return;
                 }
-                Invite in = Invite.create(c, name, a.ssid, a.psk, a.guestMinutes,
-                        a.guestQuota, (int) a.guestSpeed, a.guestDevices);
+                Invite in = Invite.create(c, name, a.ssid, a.psk,
+                        a.guestNoExpiry ? 0 : a.guestMinutes,
+                        a.guestNoQuota ? 0 : a.guestQuota,
+                        a.guestNoSpeed ? 0 : (int) a.guestSpeed,
+                        "member".equals(a.inviteRole) ? 1 : a.guestDevices,
+                        a.inviteRole);
                 if (!in.error.isEmpty()) { a.toast(in.error); return; }
                 a.usage.invites.add(in);
                 a.usage.save(c);
@@ -932,9 +1025,10 @@ class Screens {
             if (i > 0) p.setMargins(dpx(8), 0, 0, 0);
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
-                    if (which == 0) a.guestMinutes = v;
-                    else if (which == 1) a.guestQuota = v;
-                    else if (which == 2) a.guestSpeed = v;
+                    /* picking a number is also picking "there is a limit here" */
+                    if (which == 0) { a.guestNoExpiry = false; a.guestMinutes = v; }
+                    else if (which == 1) { a.guestNoQuota = false; a.guestQuota = v; }
+                    else if (which == 2) { a.guestNoSpeed = false; a.guestSpeed = v; }
                     else a.guestDevices = (int) v;
                     a.showGuest();
                 }
@@ -1149,24 +1243,41 @@ class Screens {
 
     void inviteView(final Invite in) {
         LinearLayout col = a.body(true);
-        add(col, a.header("إذن ضيف", null), MATCH_PARENT, WRAP_CONTENT);
+        add(col, a.header(in.isMember() ? "عضو البيت" : "إذن ضيف", null), MATCH_PARENT, WRAP_CONTENT);
         LinearLayout cardBox = card();
         cardBox.addView(text(c, "أهلًا " + in.guest, 18, TXT, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        TextView sub = muted("الإذن من " + (in.ssid.isEmpty() ? "البيت" : in.ssid), 13);
+        TextView sub = muted((in.isMember() ? "عضو في " : "الإذن من ") + (in.ssid.isEmpty() ? "البيت" : in.ssid), 13);
         sub.setPadding(0, dpx(6), 0, 0);
         cardBox.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, cardBox, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         LinearLayout info = card();
-        info.addView(kv("فاضل من الوقت", leftText(in.secondsLeft()), in.expired() ? RED : GREEN),
+        if (in.noExpiry) {
+            info.addView(kv("المدة", in.isMember() ? "دائم" : "بلا حد — لحد ما يتلغى", GREEN),
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        } else {
+            info.addView(kv("فاضل من الوقت", leftText(in.secondsLeft()), in.expired() ? RED : GREEN),
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        info.addView(kv("الكوتة", in.noQuota ? "بلا حد" : quotaText(in.quotaBytes), TXT),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("الكوتة", in.quotaBytes > 0 ? quotaText(in.quotaBytes) : "بدون", TXT),
-                new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("أقصى سرعة", in.speedMbps > 0 ? in.speedMbps + " Mbps" : "مفيش", TXT),
+        info.addView(kv("أقصى سرعة", in.noSpeed ? "بلا حد" : in.speedMbps + " Mbps", TXT),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        if (in.isMember()) {
+            LinearLayout what = card();
+            what.addView(text(c, "إيه اللي بيقدر يعمله", 13, MUTED, false), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView can = text(c, "بيشوف استهلاكه هو، وبيوصل بالواي فاي، ومعاه كود الضيف بتاعه.", 13, TXT, false);
+            can.setPadding(0, dpx(6), 0, 0);
+            what.addView(can, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView cannot = text(c, "ومش بيقدر يحظر جهاز، ولا يغيّر باسورد الواي فاي، ولا يدخل على الراوتر.", 13, MUTED, false);
+            cannot.setPadding(0, dpx(6), 0, 0);
+            what.addView(cannot, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            add(col, what, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+        }
 
         if (in.expired()) {
             TextView done = text(c, "الإذن خلص", 15, RED, true);
