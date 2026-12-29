@@ -48,6 +48,43 @@ public final class CredentialStore {
         }
     }
 
+    /** Prefix on a sealed value, so a value written by an older build can be told apart. */
+    private static final String SEAL = "v1:";
+
+    /**
+     * Encrypts an arbitrary small secret (an invite's SSID or Wi-Fi password) with the same
+     * Android Keystore key the router password uses. Returns "" when the Keystore is unavailable.
+     */
+    public static String seal(Context context, String plain) {
+        if (plain == null || plain.isEmpty()) return "";
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key());
+            byte[] encrypted = cipher.doFinal(plain.getBytes("UTF-8"));
+            return SEAL + Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":"
+                    + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** Reverses {@link #seal}. A value from before sealing is returned as it is, so it can migrate. */
+    public static String open(Context context, String sealed) {
+        if (sealed == null || sealed.isEmpty()) return "";
+        if (!sealed.startsWith(SEAL)) return sealed;
+        try {
+            String[] parts = sealed.substring(SEAL.length()).split(":", 2);
+            if (parts.length != 2) return "";
+            byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
+            byte[] encrypted = Base64.decode(parts[1], Base64.NO_WRAP);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(encrypted), "UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** True when a password is saved, without decrypting it into memory. */
     public static boolean has(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);

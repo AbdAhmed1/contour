@@ -1,4 +1,4 @@
-# وصلة بيتي / Contour (com.contour.router) — build notes as of v67 (versionCode 67, versionName 6.7)
+# وصلة بيتي / Contour (com.contour.router) — build notes as of v68 (versionCode 68, versionName 6.8)
 
 Android app for the WE VN020-F3 (TP-Link TD-W9960 family) router.
 Package `com.contour.router` (never change it: it is the update path over the installed build),

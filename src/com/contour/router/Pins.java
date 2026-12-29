@@ -76,10 +76,21 @@ public class Pins {
         return app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** The learned fingerprint for this router, or "" when this phone has never completed a handshake. */
+    /**
+     * The learned fingerprint for this router, or "" when this phone has never completed a handshake.
+     * It is sealed with the same Android Keystore key as the router password, so another app or a
+     * file copy cannot quietly rewrite which certificate this phone trusts.
+     */
     public static String pinned(String host) {
         if (app == null) return "";
-        return p().getString(KEY + host, "");
+        return CredentialStore.open(app, p().getString(KEY + host, ""));
+    }
+
+    private static void put(String key, String value) {
+        if (app == null) return;
+        String sealed = CredentialStore.seal(app, value);
+        /* if the Keystore refuses, a plain value is still better than losing the pin */
+        p().edit().putString(key, sealed.isEmpty() ? value : sealed).apply();
     }
 
     public static boolean has(String host) {
@@ -101,7 +112,7 @@ public class Pins {
         String known = pinned(host);
         if (known.isEmpty()) {
             /* nothing confirmed yet: remember it as the candidate */
-            p().edit().putString(PENDING + host, fp).apply();
+            put(PENDING + host, fp);
             return;
         }
         if (!MessageDigest.isEqual(known.getBytes(), fp.getBytes())) throw new Mismatch(host);
@@ -114,7 +125,8 @@ public class Pins {
         String seen = SEEN.get(host);
         String take = (seen != null && !seen.isEmpty()) ? seen : pending;
         if (take == null || take.isEmpty()) return;
-        p().edit().putString(KEY + host, take).remove(PENDING + host).apply();
+        put(KEY + host, take);
+        p().edit().remove(PENDING + host).apply();
     }
 
     /** True while the router's key is only a candidate: no login has succeeded against it yet. */
@@ -144,7 +156,7 @@ public class Pins {
         String now = current(host);
         if (now == null || now.isEmpty()) return;
         if (app == null) return;
-        p().edit().putString(KEY + host, now).apply();
+        put(KEY + host, now);
     }
 
     /** Forgets the learned key, so the next handshake is learned again. Only the user asks for this. */

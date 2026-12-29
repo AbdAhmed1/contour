@@ -65,7 +65,7 @@ public class RouterClient {
     private String aesKey = "", aesIv = "", loginHash = "";
     private StringBuilder trace = new StringBuilder();
 
-    public String getTrace() { return trace.toString(); }
+    public String getTrace() { return redact(trace.toString()); }
 
     private static String cut(String v, int n) {
         if (v == null) return "(null)";
@@ -445,7 +445,8 @@ public class RouterClient {
         sb.append(dtOne("GL LAN_WLAN", 5, "LAN_WLAN",
                 new String[]{"SSID", "X_TP_PreSharedKey", "Enable"}));
         sb.append(dtOne("GET STAT_CFG", 1, "STAT_CFG", new String[0]));
-        return sb.toString();
+        /* the whole block is shareable text: run it through redact() as a last gate */
+        return redact(sb.toString());
     }
 
     private String dtOne(String label, int act, String oid, String[] attrs) {

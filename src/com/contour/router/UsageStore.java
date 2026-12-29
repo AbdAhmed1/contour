@@ -71,18 +71,22 @@ public class UsageStore {
                 int n = in.read(buf);
                 in.close();
                 String txt = new String(buf, 0, Math.max(0, n), "UTF-8");
-                s.fromJson(new JSONObject(txt));
+                s.fromJson(c, new JSONObject(txt));
             }
         } catch (Throwable ignored) { }
         if (s.period == null || s.period.isEmpty()) s.period = currentPeriod();
         s.rollIfNeeded();
+        /* an invite file written before v68 holds the SSID, the Wi-Fi password and the whole code
+           in plain text: seal what is there and write it back, so the invites already on the phone
+           keep working and the file stops carrying the password in the clear */
+        if (s.migrate(c)) s.save(c);
         return s;
     }
 
     public void save(Context c) {
         try {
             FileOutputStream out = new FileOutputStream(new File(c.getFilesDir(), "usage.json"));
-            out.write(toJson().toString().getBytes("UTF-8"));
+            out.write(toJson(c).toString().getBytes("UTF-8"));
             out.close();
         } catch (Throwable ignored) { }
     }
@@ -146,7 +150,7 @@ public class UsageStore {
 
     /* ------------------------------------------------------------------ json */
 
-    private JSONObject toJson() {
+    private JSONObject toJson(Context c) {
         JSONObject o = new JSONObject();
         try {
             o.put("period", period);
@@ -179,10 +183,13 @@ public class UsageStore {
                 JSONObject j = new JSONObject();
                 j.put("id", i.id); j.put("n", i.guest); j.put("e", i.expiresAt); j.put("k", i.code);
                 j.put("q", i.quotaBytes); j.put("sp", i.speedMbps); j.put("d", i.devices);
-                j.put("c", i.createdAt); j.put("tok", i.token); j.put("rv", i.revoked);
+                j.put("c", i.createdAt); j.put("rv", i.revoked);
                 j.put("ne", i.noExpiry); j.put("nq", i.noQuota); j.put("ns", i.noSpeed);
                 j.put("role", i.role);
-                j.put("ssid", i.ssid); j.put("psk", i.psk);
+                /* the network name and its password are sealed, and the token is not stored at all:
+                   it is the same password in base32, and it is rebuilt from the fields when shown */
+                j.put("ssid", sealedOrPlain(c, i.ssid));
+                j.put("psk", sealedOrPlain(c, i.psk));
                 iv.put(j);
             }
             o.put("invites", iv);
@@ -190,7 +197,37 @@ public class UsageStore {
         return o;
     }
 
-    private void fromJson(JSONObject o) {
+    /** Sealed with the Keystore key; a plain value is kept as it is if the key is unavailable. */
+    private static String sealedOrPlain(Context c, String plain) {
+        if (plain == null || plain.isEmpty()) return "";
+        String sealed = CredentialStore.seal(c, plain);
+        /* never trade a working invite for an empty secret: if the Keystore refuses, the value
+           stays as it is and the screen says the file could not be sealed */
+        return sealed.isEmpty() ? plain : sealed;
+    }
+
+    /** True when this store still holds something written before v68. */
+    public boolean needsMigration = false;
+
+    /** True when this phone's Keystore refused to seal the invite secrets. */
+    public boolean unsealed = false;
+
+    /**
+     * Seals what an older build wrote in the clear. Returns true when the file should be rewritten.
+     * If the Keystore is unavailable the invites keep working from memory for this session; nothing
+     * is dropped, and `unsealed` says why the file could not be fixed.
+     */
+    public boolean migrate(Context c) {
+        boolean wrote = needsMigration;
+        for (Invite in : invites) {
+            if (in.ssid != null && !in.ssid.isEmpty() && CredentialStore.seal(c, in.ssid).isEmpty()) unsealed = true;
+            if (in.psk != null && !in.psk.isEmpty() && CredentialStore.seal(c, in.psk).isEmpty()) unsealed = true;
+        }
+        needsMigration = false;
+        return wrote;
+    }
+
+    private void fromJson(Context c, JSONObject o) {
         try {
             period = o.optString("period", currentPeriod());
             total = o.optLong("total");
@@ -233,6 +270,13 @@ public class UsageStore {
                     JSONObject j = iv.getJSONObject(i);
                     Invite in = new Invite();
                     in.id = j.optString("id"); in.guest = j.optString("n"); in.code = j.optString("k");
+                    /* a file from before v68 stored these in the clear, and stored the token */
+                    String rawSsid = j.optString("ssid", "");
+                    String rawPsk = j.optString("psk", "");
+                    if (j.has("tok") || (!rawPsk.isEmpty() && !rawPsk.startsWith("v1:"))
+                            || (!rawSsid.isEmpty() && !rawSsid.startsWith("v1:"))) {
+                        needsMigration = true;
+                    }
                     in.expiresAt = j.optLong("e"); in.quotaBytes = j.optLong("q");
                     in.speedMbps = j.optInt("sp"); in.devices = j.optInt("d", 1);
                     in.createdAt = j.optLong("c"); in.token = j.optString("tok");
@@ -240,12 +284,14 @@ public class UsageStore {
                     in.noExpiry = j.optBoolean("ne"); in.noQuota = j.optBoolean("nq");
                     in.noSpeed = j.optBoolean("ns");
                     in.role = j.optString("role", "guest");
-                    in.ssid = j.optString("ssid", ""); in.psk = j.optString("psk", "");
-                    /* an invite stored before v3 has no network credentials and an old token: it
-                       cannot be shown, verified or re-signed, and the screens say so instead of
-                       drawing a QR that leads nowhere */
-                    in.stale = in.ssid.isEmpty() || !in.token.startsWith(Invite.PREFIX);
+                    in.ssid = CredentialStore.open(c, rawSsid);
+                    in.psk = CredentialStore.open(c, rawPsk);
+                    /* an invite from before v3 has no network credentials: it cannot be shown,
+                       verified or re-signed, and the screens say so instead of drawing a QR that
+                       leads nowhere. The token is rebuilt from the fields when it is shown. */
+                    in.stale = in.ssid.isEmpty() || in.psk.isEmpty();
                     in.signed = !in.stale;
+                    in.token = in.stale ? "" : Invite.PREFIX + in.longCode(c);
                     if (in.noExpiry) in.expiresAt = 0;
                     invites.add(in);
                 }

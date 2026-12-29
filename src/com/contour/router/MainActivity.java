@@ -925,7 +925,12 @@ public class MainActivity extends Activity {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
                     getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             android.net.DhcpInfo d = wm.getDhcpInfo();
-            return "شبكة الموبايل: " + wm.getConnectionInfo().getSSID()
+            /* the SSID names the household network: the diagnostics screen is meant to be shared */
+            String ssidNow = wm.getConnectionInfo().getSSID();
+            if (ssidNow != null && ssidNow.length() > 3 && !ssidNow.equals("<unknown ssid>")) {
+                ssidNow = ssidNow.substring(0, Math.min(3, ssidNow.length())) + "***";
+            }
+            return "شبكة الموبايل: " + ssidNow
                     + "\nIP: " + ip4(d.ipAddress)
                     + "\nGateway: " + ip4(d.gateway)
                     + "\nDNS: " + ip4(d.dns1);
@@ -2710,10 +2715,35 @@ public class MainActivity extends Activity {
 
     /* ------------------------------------------------------------------ wifi saved card */
 
+    /**
+     * Copies an invite code or the Wi-Fi password. Both carry the network's password, so the clip is
+     * marked sensitive (Android then hides it from the clipboard preview and withholds it from
+     * background readers on 13+) and it is taken back after two minutes instead of being left for
+     * any app that reads the clipboard later.
+     */
     void setClip(String text) {
         android.content.ClipboardManager cm =
                 (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("contour", text));
+        android.content.ClipData clip = android.content.ClipData.newPlainText("contour", text);
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.os.PersistableBundle extras = new android.os.PersistableBundle();
+            extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+        }
+        cm.setPrimaryClip(clip);
+        final String mine = text;
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.content.ClipboardManager c2 =
+                            (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (!c2.hasPrimaryClip() || c2.getPrimaryClip() == null
+                            || c2.getPrimaryClip().getItemCount() == 0) return;
+                    CharSequence now = c2.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this);
+                    if (mine.contentEquals(now)) c2.clearPrimaryClip();
+                } catch (Throwable ignored) { }
+            }
+        }, 120000L);
     }
 
     private String readClip() {
@@ -3453,7 +3483,16 @@ public class MainActivity extends Activity {
         add(fp, infoRow("الشهادة الجديدة", now.isEmpty() ? "—" : now, RED), MATCH_PARENT, WRAP_CONTENT);
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
-        TextView trust = bigButton("أنا غيرت الراوتر — اثق في الشهادة الجديدة");
+        /* the emphasised button never changes trust: it is the one that leaves everything as it is */
+        TextView cancel = bigButton("تمام، سيبها زي ما هي");
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(48), dpx(16));
+
+        TextView trust = text(this, "أنا غيرت الراوتر — اثق في الشهادة الجديدة", 15, RED, true);
+        trust.setGravity(Gravity.CENTER);
+        trust.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, this));
         trust.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Pins.trust(ip);
@@ -3463,15 +3502,7 @@ public class MainActivity extends Activity {
                 toast("الشهادة الجديدة اتسجلت — دوس اتصال");
             }
         });
-        add(sheet, trust, MATCH_PARENT, dpx(48), dpx(16));
-
-        TextView cancel = text(this, "لأ، سيبها", 13, MUTED, true);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(0, dpx(14), 0, 0);
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
-        });
-        add(sheet, cancel, MATCH_PARENT, dpx(44));
+        add(sheet, trust, MATCH_PARENT, dpx(48), dpx(12));
 
         ScrollView sc = new ScrollView(this);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -3753,14 +3784,64 @@ public class MainActivity extends Activity {
         handleInviteIntent(intent);
     }
 
-    /** A scanned invite opens the app on waslatbayti://invite/... and lands on the guest view. */
+    /**
+     * A link opens the app on waslatbayti://invite/... . The scheme is public, so any page or app
+     * can fire it: a link that arrives from outside never lands on the guest view by itself. It
+     * asks first, and names the network the code claims so he can see what he is being pointed at.
+     * The scanner inside the app is not affected.
+     */
     private void handleInviteIntent(Intent in) {
         if (in == null || in.getData() == null) return;
         String u = in.getData().toString();
         if (u == null || !u.startsWith(Invite.PREFIX)) return;
         Invite inv = Invite.parse(this, u);
         if (!inv.error.isEmpty()) { toast(inv.error); return; }
-        showInvite(inv);
+        confirmExternalInvite(inv);
+    }
+
+    void confirmExternalInvite(final Invite inv) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(this, "إذن من رابط خارج التطبيق", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "الرابط ده مش جاي من ماسح التطبيق، وأي صفحة على النت تقدر تفتح رابط زي ده. "
+                + "الكود بيقول إنه بيوصّلك على شبكة اسمها «" + inv.ssid + "» باسم «" + inv.guest + "».", 13, MUTED, false);
+        sub.setPadding(0, dpx(8), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView open = text(this, "افتح الإذن", 15, ACCENT, true);
+        open.setGravity(Gravity.CENTER);
+        open.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 14, 1, this));
+        open.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showInvite(inv);
+            }
+        });
+        add(sheet, open, MATCH_PARENT, dpx(48), dpx(18));
+
+        /* the emphasised choice is the one that changes nothing */
+        TextView close = bigButton("لأ، سيبه");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, close, MATCH_PARENT, dpx(48), dpx(12));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        placeSheetWrap(sc, 12, 120);
     }
 
     void showOwnerDashboard() {

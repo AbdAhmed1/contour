@@ -994,6 +994,13 @@ class Screens {
         TextView note = muted("اللي معندوش التطبيق مش هيشوف حاجة: الكود بيفتح التطبيق. لو مش عايزه، ادي الباسورد وخلاص.", 11);
         note.setPadding(0, dpx(12), 0, 0);
         add(col, note, MATCH_PARENT, WRAP_CONTENT);
+
+        if (a.usage.unsealed) {
+            TextView warn = text(c, "ملف الأذونات على الموبايل ده مش مقفول: مفتاح التشفير مش متاح، فالأذونات محفوظة زي ما هي. "
+                    + "هتفضل شغالة، بس متشيلش التطبيق.", 11, RED, false);
+            warn.setPadding(0, dpx(10), 0, 0);
+            add(col, warn, MATCH_PARENT, WRAP_CONTENT);
+        }
     }
 
     /** One invite: who, what state it is in, and only the actions that make sense for that state. */
@@ -1546,14 +1553,34 @@ class Screens {
         LinearLayout info = card();
         info.addView(kv("الواي فاي", in.ssid, TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("الباسورد", in.psk, TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        /* hidden by default: this screen is the one he shows people and screenshots, and the row
+           used to print the Wi-Fi password in the clear */
+        final TextView passVal = text(c, "••••••••", 15, MUTED, true);
+        passVal.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        LinearLayout passRow = a.hrow();
+        passRow.setPadding(0, dpx(8), 0, dpx(8));
+        passRow.addView(text(c, "الباسورد", 13, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        Space passSp = new Space(c);
+        LinearLayout.LayoutParams passLp = new LinearLayout.LayoutParams(0, 1);
+        passLp.weight = 1;
+        passRow.addView(passSp, passLp);
+        passRow.addView(passVal, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        passRow.setClickable(true);
+        passRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean hidden = passVal.getText().toString().startsWith("•");
+                passVal.setText(hidden ? in.psk : "••••••••");
+                passVal.setTextColor(hidden ? TXT : MUTED);
+            }
+        });
+        info.addView(passRow, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("أقصى سرعة", in.noSpeed ? "بلا حد" : in.speedMbps + " Mbps", MUTED),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("الأجهزة", String.valueOf(in.devices), MUTED), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("التوقيع", in.signed ? "مطابق لباسورد الشبكة" : "مش متحقق", in.signed ? GREEN : RED),
+        info.addView(kv("التوقيع", in.signed ? "الكود متعدلش بعد ما اتكتب" : "مش متحقق", in.signed ? GREEN : RED),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
@@ -1641,10 +1668,11 @@ class Screens {
 
         /* what the tag proves, and what it does not */
         LinearLayout trust = card();
-        trust.addView(text(c, in.signed ? "الكود سليم ومطابق للشبكة" : "الكود مش متحقق — متستعملوش",
+        trust.addView(text(c, in.signed ? "الكود متعدلش بعد ما اتكتب" : "الكود مش متحقق — متستعملوش",
                 15, in.signed ? GREEN : RED, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView t1 = text(c, in.signed
-                ? "التوقيع جوه الكود مطابق لباسورد الشبكة اللي جواه، يعني محدش غيّر فيه حاجة من غير ما يعرف باسورد الشبكة."
+                ? "جوه الكود توقيع محسوب على باسورد الشبكة اللي جواه. ده معناه إن محدش غيّر فيه حاجة من غير ما يعرف الباسورد. "
+                  + "مش معناه إن الباسورد نفسه اتأكد على الراوتر — التطبيق مش بيسأل الراوتر عن الباسورد."
                 : "التوقيع مش مطابق، يعني الكود اتغيّر بعد ما اتكتب. متستعملش الباسورد اللي جواه.", 13, TXT, false);
         t1.setPadding(0, dpx(6), 0, 0);
         trust.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));

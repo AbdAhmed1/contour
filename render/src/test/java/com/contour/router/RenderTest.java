@@ -135,6 +135,10 @@ public class RenderTest {
         a.openQuotaSheet(com.contour.router.UsageStore.SELF, "كوتة الشهر", null);
         shoot(a, "10-quota-sheet");
 
+        // 7a. an invite that arrives as a link from outside the app
+        a.confirmExternalInvite(a.usage.invites.get(0));
+        shoot(a, "12-external-link");
+
         // 7. the certificate-changed sheet, with a learned key and a different one presented
         byte[] was = new byte[64];
         byte[] now = new byte[64];

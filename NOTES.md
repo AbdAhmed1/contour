@@ -374,3 +374,51 @@ Kept as they were, because Sanad was right about them: `CredentialStore` still e
 password with AES-GCM under an Android Keystore key, and no plaintext password is written to preferences.
 
 Build: versionCode 67 / versionName 6.7, invite code format v3.
+
+## v68 — the third review: what is at rest, what is on screen, what is emphasised
+
+1. The invite file carried the Wi-Fi password in the clear. True, and it was my own regression from v65:
+   `usage.json` held `psk` as plain text, and `tok` too, which is the same password in base32. The invite
+   does have to carry the password so a guest can join with no server; the copy on this phone does not
+   have to be readable. `CredentialStore.seal`/`open` use the same Android Keystore AES-GCM key the router
+   password already uses, and the file now stores the SSID and PSK sealed, with no token at all (it is
+   rebuilt from the fields when shown). An older file is migrated on the first load: the plain values are
+   read, used, sealed and written back, so an invite made in v65–v67 keeps working across the upgrade. If
+   the Keystore refuses to seal, the value stays as it is — an invite is never traded for an empty secret —
+   and the invites screen says the file could not be sealed instead of dropping anything.
+2. Cleartext traffic. True: the manifest said `android:usesCleartextTraffic="true"` and there is no network
+   security config in the repo, so that attribute was the whole policy. Now `"false"`. Nothing needs it:
+   the router is TLS-only and file sharing is a content:// provider.
+3. Clipboard and screenshots. True. `setClip` marked the clip sensitive on 13+ and clears it after two
+   minutes, so it is out of the clipboard preview and the clipboard history; and the Wi-Fi password row on
+   the code screen is dots until he taps it, so a screenshot or the recents thumbnail does not carry it.
+   FLAG_SECURE is deliberately not set on that screen: blocking screenshots would break how a QR is
+   actually handed to a guest.
+4. Deep links. True: the scheme is BROWSABLE and `handleInviteIntent` rendered whatever arrived. A link now
+   opens a sheet that names the network and the name the code claims and says it came from outside the app;
+   the in-app scanner is unchanged and still goes straight through.
+5. Integrity wording and emphasis. True. The screen said «التوقيع مطابق لباسورد الشبكة» / «الكود سليم
+   ومطابق للشبكة», which reads as «the password was checked against the router». Nothing of the sort is
+   checked: the tag is an HMAC keyed from the SSID and PSK the code itself carries, so it proves the code
+   was not edited after someone who knew that password wrote it, and not who that was. The screens now say
+   exactly that, and the certificate-changed sheet puts the emphasis on «تمام، سيبها زي ما هي» with the
+   trust action as a red outline — the emphasised button is never the one that changes trust.
+
+Three more claims, checked:
+
+- The pin was in plain SharedPreferences. True. It is now sealed with the same Keystore key, so a file copy
+  cannot quietly rewrite which certificate this phone trusts; if sealing fails the plain value is kept.
+- A logout loop and an unredacted data trace. No loop exists: `logout()` posts `/cgi/logout` once when a
+  session exists, clears the flag and the TLS cache, and is called once from `onDestroy` and once from the
+  settings row; the only loops on the login path are the redirect follower (max four hops) and the
+  post-reboot waiter, which polls `/` unauthenticated at most 36 times and never a credential. The trace
+  was already redacted line by line, but the diagnostics text as a whole carried the phone's SSID in
+  `wifiInfo()`, so that is masked now and `getTrace()`/`dataTrace()` run the whole block through
+  `redact()` as a last gate.
+- The signature sequence. Unchanged, and the v67 answer still holds: the app reads it fresh from
+  `/cgi/getParm` on every login and never reuses an earlier value.
+
+The device-bound invite proposal is not in this build: it changes what an invite is, and that is the
+user's decision.
+
+Build: versionCode 68 / versionName 6.8, invite code format v3.

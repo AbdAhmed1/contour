@@ -14,8 +14,13 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v67 (versionCode 67, versionName 6.7)
+## Current build: v68 (versionCode 68, versionName 6.8)
 
+- v68 closes the third review: invite SSIDs and Wi-Fi passwords are sealed with the Keystore key at rest (and
+  an older file is migrated on first load), cleartext traffic is off in the manifest, clipboard copies are
+  marked sensitive and cleared after two minutes, the Wi-Fi password is hidden behind a tap on the code
+  screen, an invite link from outside the app asks first and names the network, the certificate pin is
+  sealed too, and the wording about the invite tag now says what is actually checked.
 - v67 closes the second security review: the certificate is only pinned once the router has accepted a login
   (so a captive portal on the first connection cannot become «the router»), the saved password is no longer
   written into a text field, the plain-HTTP path and the process-wide cookie jar are gone, a stale status
