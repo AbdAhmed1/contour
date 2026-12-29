@@ -3484,7 +3484,7 @@ public class MainActivity extends Activity {
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
         /* the emphasised button never changes trust: it is the one that leaves everything as it is */
-        TextView cancel = bigButton("تمام، سيبها زي ما هي");
+        TextView cancel = bigButton("تمام، ارفض الشهادة الجديدة");
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
         });
@@ -3821,7 +3821,7 @@ public class MainActivity extends Activity {
         sub.setPadding(0, dpx(8), 0, 0);
         add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
 
-        TextView open = text(this, "افتح الإذن", 15, ACCENT, true);
+        TextView open = text(this, "افتحه", 15, ACCENT, true);
         open.setGravity(Gravity.CENTER);
         open.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 14, 1, this));
         open.setOnClickListener(new View.OnClickListener() {
