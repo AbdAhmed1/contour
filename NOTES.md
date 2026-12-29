@@ -114,3 +114,9 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   space between the top and the nav bar + system inset, and the body scrolls. The quota sheet pins
   its save button in a footer that stays on screen; the others keep the action at the end of the
   scroll. Checked at 360x640dp with the sheets open.
+
+## v59 (versionCode 59, versionName 5.9) — bottom clearance
+
+- body() adds the tab bar height plus the system inset to the bottom padding of every screen, and the
+  connect screen keeps its own padding plus the inset, so the اتصال button and the guest screen's
+  last chip row and create button scroll clear of the tab bar and the gesture area.

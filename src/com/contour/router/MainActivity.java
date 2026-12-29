@@ -204,7 +204,8 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         body.setGravity(Gravity.TOP);
-        body.setPadding(dpx(16), dpx(24), dpx(16), dpx(20));
+        int navH = (nav != null && nav.getVisibility() == View.VISIBLE) ? dpx(68) : 0;
+        body.setPadding(dpx(16), dpx(24), dpx(16), dpx(20) + navInset + (scroll ? navH : 0));
         if (scroll) {
             ScrollView sv = new ScrollView(this);
             sv.setFillViewport(false);
@@ -401,7 +402,7 @@ public class MainActivity extends Activity {
         connected = false;
         setNavVisible(false);
         LinearLayout col = body(true);
-        col.setPadding(dpx(20), dpx(24), dpx(20), dpx(24));
+        col.setPadding(dpx(20), dpx(24), dpx(20), dpx(24) + navInset);
 
         add(col, header("الاتصال", null), MATCH_PARENT, WRAP_CONTENT);
 

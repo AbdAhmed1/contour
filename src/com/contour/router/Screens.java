@@ -36,6 +36,8 @@ class Screens {
     private final MainActivity a;
     private final Context c;
     private final List<Runnable> chipRefresh = new ArrayList<Runnable>();
+    /** which typed fields currently hold a number outside their range */
+    private final java.util.Map<Integer, Boolean> badField = new java.util.HashMap<Integer, Boolean>();
 
     Screens(MainActivity a) {
         this.a = a;
@@ -770,6 +772,7 @@ class Screens {
                 double v = parseNum(e.toString());
                 boolean bad = Double.isNaN(v) || v < min || v > max;
                 err.setVisibility(bad ? View.VISIBLE : View.GONE);
+                badField.put(which, bad);
                 if (!bad) store(which, v);
                 refreshChips();
             }
@@ -888,6 +891,12 @@ class Screens {
         TextView make = a.bigButton("اعمل الإذن واعرض الكود");
         make.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                for (Boolean bad : badField.values()) {
+                    if (Boolean.TRUE.equals(bad)) {
+                        a.toast("في رقم بره المدى فوق — صلحه الأول");
+                        return;
+                    }
+                }
                 String name = nameF.getText().toString().trim();
                 if (name.isEmpty()) name = "ضيف";
                 a.guestName = name;
