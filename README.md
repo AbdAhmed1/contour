@@ -14,8 +14,17 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v68 (versionCode 68, versionName 6.8)
+## Current build: v69 (versionCode 69, versionName 6.9)
 
+- v69 closes the fourth review: the CGI parser only reads a record header at the start of a line (a device
+  named «Ahmed [TV]» used to split its own record), the quota screens say «مش متقاس» for a device the phone
+  never measured instead of showing the whole quota as free, the usage file is written through a temp file
+  and a rename so a bad write cannot replace a good one, a partial read is no longer parsed, one damaged
+  invite no longer hides the ones after it, migration seals only on the load that needs it, `retOf()` no
+  longer reads an empty reply as success, a host change drops the old session cookies, redaction covers
+  single-quoted tokens, the dead AES/RSA envelope in `dtOne` is gone, and the diagnostic trace is opt-in.
+- Two label fixes that were held from v68 ride this build: the external-link sheet's secondary button says
+  «افتحه» instead of «افتح الإذن», and the certificate sheet's primary says «تمام، ارفض الشهادة الجديدة».
 - v68 closes the third review: invite SSIDs and Wi-Fi passwords are sealed with the Keystore key at rest (and
   an older file is migrated on first load), cleartext traffic is off in the manifest, clipboard copies are
   marked sensitive and cleared after two minutes, the Wi-Fi password is hidden behind a tap on the code

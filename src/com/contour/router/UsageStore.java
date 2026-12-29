@@ -43,7 +43,6 @@ public class UsageStore {
         public String at100 = "notify";        /* notify | throttle | cut */
         public int speedMbps = 0;              /* the cap applied when at100 = throttle */
         public String label = "";
-        public long periodStart = 0;           /* ms: when this quota started counting */
     }
 
     public static class Alert {
@@ -68,7 +67,13 @@ public class UsageStore {
             if (f.exists()) {
                 byte[] buf = new byte[(int) f.length()];
                 FileInputStream in = new FileInputStream(f);
-                int n = in.read(buf);
+                int n = 0;
+                /* one read() is allowed to come back short; keep reading until the file is done */
+                while (n < buf.length) {
+                    int got = in.read(buf, n, buf.length - n);
+                    if (got <= 0) break;
+                    n += got;
+                }
                 in.close();
                 String txt = new String(buf, 0, Math.max(0, n), "UTF-8");
                 s.fromJson(c, new JSONObject(txt));
@@ -83,12 +88,31 @@ public class UsageStore {
         return s;
     }
 
+    /** Writes through a temporary file and renames it: a half-written file can never replace a good one. */
     public void save(Context c) {
+        File dir = c.getFilesDir();
+        File tmp = new File(dir, "usage.json.tmp");
+        File real = new File(dir, "usage.json");
         try {
-            FileOutputStream out = new FileOutputStream(new File(c.getFilesDir(), "usage.json"));
+            FileOutputStream out = new FileOutputStream(tmp);
             out.write(toJson(c).toString().getBytes("UTF-8"));
+            out.flush();
+            out.getFD().sync();
             out.close();
-        } catch (Throwable ignored) { }
+            if (!tmp.renameTo(real)) {
+                /* rename can fail on some volumes: fall back to a copy, still from a complete file */
+                byte[] all = new byte[(int) tmp.length()];
+                FileInputStream in = new FileInputStream(tmp);
+                int n = in.read(all);
+                in.close();
+                FileOutputStream out2 = new FileOutputStream(real);
+                out2.write(all, 0, Math.max(0, n));
+                out2.close();
+                tmp.delete();
+            }
+        } catch (Throwable t) {
+            tmp.delete();
+        }
     }
 
     /** A new month starts with a clean count; invites stay as they are. */
@@ -103,28 +127,47 @@ public class UsageStore {
         }
     }
 
+    /** For writes: the quota for this key, created if it does not exist yet. */
     public Quota quota(String key) {
         Quota q = quotas.get(key);
         if (q == null) { q = new Quota(); quotas.put(key, q); }
         return q;
     }
 
+    /** For reads: never creates an entry, so opening a screen cannot change what is stored. */
+    public Quota peek(String key) {
+        Quota q = quotas.get(key);
+        return q == null ? EMPTY_QUOTA : q;
+    }
+
+    private static final Quota EMPTY_QUOTA = new Quota();
+
     public long usage(String key) {
         Long v = deviceUsage.get(key);
         return v == null ? -1 : v;
     }
 
+    /**
+     * What is left of this key's quota, or -1 when there is nothing honest to show: no quota set,
+     * or no measurement for this device. A device the phone never measured is NOT a device that has
+     * used nothing — the router reports no per-device counters at all.
+     */
     public long remaining(String key) {
-        Quota q = quota(key);
+        Quota q = peek(key);
+        long used = usage(key);
         if (q.bytes <= 0) return -1;
-        return Math.max(0, q.bytes - Math.max(0, usage(key)));
+        if (used < 0) return -1;
+        return Math.max(0, q.bytes - used);
     }
 
     public int percent(String key) {
-        Quota q = quota(key);
+        Quota q = peek(key);
         long u = usage(key);
         if (q.bytes <= 0 || u < 0) return -1;
-        return (int) Math.min(100, Math.round(u * 100.0 / q.bytes));
+        /* floor, and never 100 while bytes remain: rounding said «خلصت» at 99.5% */
+        int p = (int) Math.floor(u * 100.0 / q.bytes);
+        if (p >= 100 && u < q.bytes) p = 99;
+        return Math.max(0, Math.min(100, p));
     }
 
     public void addAlert(String key, String name, String kind, String text) {
@@ -166,7 +209,6 @@ public class UsageStore {
                 Quota v = e.getValue();
                 j.put("b", v.bytes); j.put("a50", v.alert50); j.put("a80", v.alert80);
                 j.put("at100", v.at100); j.put("sp", v.speedMbps); j.put("l", v.label);
-                j.put("ps", v.periodStart);
                 q.put(e.getKey(), j);
             }
             o.put("quotas", q);
@@ -218,13 +260,15 @@ public class UsageStore {
      * is dropped, and `unsealed` says why the file could not be fixed.
      */
     public boolean migrate(Context c) {
-        boolean wrote = needsMigration;
+        if (!needsMigration) return false;
         for (Invite in : invites) {
+            /* one sealing attempt per secret, only on the load that migrates: sealing on every
+               load would keep the Keystore busy for nothing */
             if (in.ssid != null && !in.ssid.isEmpty() && CredentialStore.seal(c, in.ssid).isEmpty()) unsealed = true;
             if (in.psk != null && !in.psk.isEmpty() && CredentialStore.seal(c, in.psk).isEmpty()) unsealed = true;
         }
         needsMigration = false;
-        return wrote;
+        return true;
     }
 
     private void fromJson(Context c, JSONObject o) {
@@ -249,7 +293,6 @@ public class UsageStore {
                     v.bytes = j.optLong("b"); v.alert50 = j.optBoolean("a50", true);
                     v.alert80 = j.optBoolean("a80", true); v.at100 = j.optString("at100", "notify");
                     v.speedMbps = j.optInt("sp"); v.label = j.optString("l");
-                    v.periodStart = j.optLong("ps");
                     quotas.put(k, v);
                 }
             }
@@ -267,33 +310,37 @@ public class UsageStore {
             JSONArray iv = o.optJSONArray("invites");
             if (iv != null) {
                 for (int i = 0; i < iv.length(); i++) {
-                    JSONObject j = iv.getJSONObject(i);
-                    Invite in = new Invite();
-                    in.id = j.optString("id"); in.guest = j.optString("n"); in.code = j.optString("k");
-                    /* a file from before v68 stored these in the clear, and stored the token */
-                    String rawSsid = j.optString("ssid", "");
-                    String rawPsk = j.optString("psk", "");
-                    if (j.has("tok") || (!rawPsk.isEmpty() && !rawPsk.startsWith("v1:"))
-                            || (!rawSsid.isEmpty() && !rawSsid.startsWith("v1:"))) {
-                        needsMigration = true;
+                    /* one damaged invite must not hide the ones after it: each is read on its own */
+                    try {
+                        JSONObject j = iv.getJSONObject(i);
+                        Invite in = new Invite();
+                        in.id = j.optString("id"); in.guest = j.optString("n"); in.code = j.optString("k");
+                        /* a file from before v68 stored these in the clear, and stored the token */
+                        String rawSsid = j.optString("ssid", "");
+                        String rawPsk = j.optString("psk", "");
+                        if (j.has("tok") || (!rawPsk.isEmpty() && !rawPsk.startsWith("v1:"))
+                                || (!rawSsid.isEmpty() && !rawSsid.startsWith("v1:"))) {
+                            needsMigration = true;
+                        }
+                        in.expiresAt = j.optLong("e"); in.quotaBytes = j.optLong("q");
+                        in.speedMbps = j.optInt("sp"); in.devices = j.optInt("d", 1);
+                        in.createdAt = j.optLong("c"); in.revoked = j.optBoolean("rv");
+                        in.noExpiry = j.optBoolean("ne"); in.noQuota = j.optBoolean("nq");
+                        in.noSpeed = j.optBoolean("ns");
+                        in.role = j.optString("role", "guest");
+                        if (in.noExpiry) in.expiresAt = 0;
+                        in.ssid = CredentialStore.open(c, rawSsid);
+                        in.psk = CredentialStore.open(c, rawPsk);
+                        /* an invite from before v3 has no network credentials: it cannot be shown,
+                           verified or re-signed, and the screens say so instead of drawing a QR that
+                           leads nowhere. The token is rebuilt from the fields when it is shown. */
+                        in.stale = in.ssid.isEmpty() || in.psk.isEmpty();
+                        in.signed = !in.stale;
+                        in.token = in.stale ? "" : Invite.PREFIX + in.longCode(c);
+                        invites.add(in);
+                    } catch (Throwable one) {
+                        /* skip this invite, keep the rest */
                     }
-                    in.expiresAt = j.optLong("e"); in.quotaBytes = j.optLong("q");
-                    in.speedMbps = j.optInt("sp"); in.devices = j.optInt("d", 1);
-                    in.createdAt = j.optLong("c"); in.token = j.optString("tok");
-                    in.revoked = j.optBoolean("rv");
-                    in.noExpiry = j.optBoolean("ne"); in.noQuota = j.optBoolean("nq");
-                    in.noSpeed = j.optBoolean("ns");
-                    in.role = j.optString("role", "guest");
-                    in.ssid = CredentialStore.open(c, rawSsid);
-                    in.psk = CredentialStore.open(c, rawPsk);
-                    /* an invite from before v3 has no network credentials: it cannot be shown,
-                       verified or re-signed, and the screens say so instead of drawing a QR that
-                       leads nowhere. The token is rebuilt from the fields when it is shown. */
-                    in.stale = in.ssid.isEmpty() || in.psk.isEmpty();
-                    in.signed = !in.stale;
-                    in.token = in.stale ? "" : Invite.PREFIX + in.longCode(c);
-                    if (in.noExpiry) in.expiresAt = 0;
-                    invites.add(in);
                 }
             }
         } catch (Throwable ignored) { }

@@ -79,6 +79,40 @@ public class RenderTest {
         return a;
     }
 
+    /** A file written by v67 (plaintext ssid/psk and a stored token) must keep working after upgrade. */
+    @Test
+    public void legacyInviteFileSurvivesTheUpgrade() throws Exception {
+        ActivityController<MainActivity> ctl = Robolectric.buildActivity(MainActivity.class);
+        ctl.get().setTheme(android.R.style.Theme_DeviceDefault_NoActionBar);
+        ctl.setup();
+        MainActivity a = ctl.get();
+        String legacy = "{\"period\":\"2026-12\",\"invites\":[{"
+                + "\"id\":\"INV-0123456789ABCDEF\",\"n\":\"محمد\",\"k\":\"ABCDEF\","
+                + "\"e\":0,\"q\":0,\"sp\":0,\"d\":1,\"c\":1767000000,\"rv\":false,"
+                + "\"ne\":true,\"nq\":true,\"ns\":true,\"role\":\"guest\","
+                + "\"ssid\":\"WE_Home\",\"psk\":\"passw0rd123\","
+                + "\"tok\":\"waslatbayti://invite/3.OLDTOKEN\"}]}";
+        java.io.File f = new java.io.File(a.getFilesDir(), "usage.json");
+        java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+        out.write(legacy.getBytes("UTF-8"));
+        out.close();
+
+        UsageStore loaded = UsageStore.load(a);
+        System.out.println("MIGRATE invites=" + loaded.invites.size()
+                + " unsealed=" + loaded.unsealed + " needsMigration=" + loaded.needsMigration);
+        if (loaded.invites.size() != 1) { System.out.println("MIGRATE FAIL size"); return; }
+        Invite in = loaded.invites.get(0);
+        System.out.println("MIGRATE name=" + in.guest + " ssid=" + in.ssid + " psk=" + in.psk
+                + " stale=" + in.stale + " tokenPrefix=" + in.token.startsWith(Invite.PREFIX)
+                + " codeLen=" + in.longCode(a).length());
+        boolean ok = !in.stale && "WE_Home".equals(in.ssid) && "passw0rd123".equals(in.psk)
+                && in.token.startsWith(Invite.PREFIX) && in.longCode(a).length() > 80;
+        System.out.println(ok ? "MIGRATE OK" : "MIGRATE FAIL");
+        String after = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+        System.out.println("MIGRATE file-has-plaintext-psk=" + after.contains("passw0rd123")
+                + " file-has-token=" + after.contains("tok"));
+    }
+
     @Test
     public void renderEveryChangedScreen() throws Exception {
         MainActivity a = boot();
@@ -147,5 +181,24 @@ public class RenderTest {
         try { Pins.verify("192.168.1.1", now); } catch (Throwable ignored) { }
         a.pinTrustSheet("192.168.1.1");
         shoot(a, "07-certificate-changed");
+
+        /* the sheet above is an overlay on the root, so the next three screens get a fresh activity
+           instead of shooting through it */
+        MainActivity b = boot();
+        call(b, "showDiag", "192.168.1.1", null);
+        shoot(b, "13-diagnostics");
+
+        // a quota set for a device the phone never measured: «مش متقاس», not the whole quota free (v69)
+        UsageStore.Quota sq = b.usage.quota(UsageStore.SELF);
+        sq.bytes = 5368709120L;
+        UsageStore.Quota dq = b.usage.quota("AA:BB:CC:DD:EE:01");
+        dq.bytes = 1073741824L;
+        b.usage.save(b);
+        call(b, "showOwnerDashboard");
+        shoot(b, "14-usage-unmeasured");
+        MainActivity.Host bh = new MainActivity.Host();
+        bh.name = "REDMI-9"; bh.ip = "192.168.1.5"; bh.mac = "AA:BB:CC:DD:EE:01"; bh.type = 1;
+        call(b, "showDeviceDetail", bh);
+        shoot(b, "15-device-unmeasured");
     }
 }

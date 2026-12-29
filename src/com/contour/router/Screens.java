@@ -132,6 +132,11 @@ class Screens {
         return "B";
     }
 
+    /** «مش متقاس» when there is no honest number: a device the phone never measured has not used nothing. */
+    static String remainText(long bytes) {
+        return bytes < 0 ? "مش متقاس" : quotaText(bytes);
+    }
+
     static String quotaText(long bytes) {
         return bytes <= 0 ? "مفيش" : fmt(bytes) + " " + unitOf(bytes);
     }
@@ -176,7 +181,7 @@ class Screens {
         big.addView(un, unlp);
         usageCard.addView(big, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
-        UsageStore.Quota hq = a.usage.quota(UsageStore.SELF);
+        UsageStore.Quota hq = a.usage.peek(UsageStore.SELF);
         int pct = a.usage.percent(UsageStore.SELF);
         LinearLayout bwrap = new LinearLayout(c);
         bwrap.setOrientation(LinearLayout.VERTICAL);
@@ -188,7 +193,9 @@ class Screens {
 
         if (hq.bytes > 0) {
             usageCard.addView(kv("الكوتة", quotaText(hq.bytes), TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            usageCard.addView(kv("فاضل", quotaText(a.usage.remaining(UsageStore.SELF)), GREEN),
+            long selfLeft = a.usage.remaining(UsageStore.SELF);
+            /* green means «you still have room»: an unmeasured number is grey, not green */
+            usageCard.addView(kv("فاضل", remainText(selfLeft), selfLeft < 0 ? MUTED : GREEN),
                     new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             if (pct >= 0) usageCard.addView(kv("اتستهلك", pct + "%", pct >= 100 ? RED : TXT),
                     new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -334,7 +341,7 @@ class Screens {
 
         String key = h.mac;
         long used = a.usage.usage(key);
-        UsageStore.Quota q = a.usage.quota(key);
+        UsageStore.Quota q = a.usage.peek(key);
 
         LinearLayout useCard = card();
         useCard.addView(muted("الاستهلاك في الفترة", 13), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
@@ -364,7 +371,9 @@ class Screens {
         LinearLayout qCard = card();
         qCard.addView(kv("كوتة الجهاز", quotaText(q.bytes), TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         qCard.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        qCard.addView(kv("فاضل", q.bytes > 0 ? quotaText(a.usage.remaining(key)) : "مفيش", q.bytes > 0 ? GREEN : MUTED),
+        long devLeft = q.bytes > 0 ? a.usage.remaining(key) : -1;
+        qCard.addView(kv("فاضل", q.bytes > 0 ? remainText(devLeft) : "مفيش",
+                        q.bytes > 0 && devLeft >= 0 ? GREEN : MUTED),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, qCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
@@ -416,7 +425,7 @@ class Screens {
         });
         overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
 
-        final UsageStore.Quota q = a.usage.quota(key);
+        final UsageStore.Quota q = a.usage.peek(key);
         final long[] amount = {q.bytes};
         final boolean[] a50 = {q.alert50};
         final boolean[] a80 = {q.alert80};
@@ -718,7 +727,6 @@ class Screens {
                 nq.at100 = at100[0];
                 nq.speedMbps = at100[0].equals("throttle") ? speed[0] : 0;
                 nq.label = title;
-                if (nq.periodStart == 0) nq.periodStart = System.currentTimeMillis();
                 a.usage.save(c);
                 overlay.setVisibility(View.GONE);
                 a.toast(amount[0] > 0 ? "الكوتة اتحفظت" : "الكوتة اتشالت");

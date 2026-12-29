@@ -78,6 +78,8 @@ public class RouterClient {
         if (s == null) return "";
         String o = s;
         o = o.replaceAll("(?i)(token\\s*=\\s*\")[^\"]*", "$1***");
+        o = o.replaceAll("(?i)(token\\s*=\\s*')[^']*", "$1***");
+        o = o.replaceAll("(?i)(token\\s*=\\s*)[0-9A-Za-z._-]+", "$1***");
         o = o.replaceAll("(?i)(token=)[0-9A-Za-z]+", "$1***");
         o = o.replaceAll("(?i)(TokenID:\\s*)\\S+", "$1***");
         o = o.replaceAll("(?i)(Passwd=)[^&\\s\"]+", "$1***");
@@ -455,17 +457,12 @@ public class RouterClient {
             StringBuilder a = new StringBuilder();
             int count = 0;
             for (String x : attrs) { a.append(x).append("\r\n"); count++; }
-            String plain = act + "\r\n[" + oid + "#0,0,0,0,0,0#0,0,0,0,0,0]0," + count + "\r\n" + a;
-            String b64 = aesBase64(plain, aesKey, aesIv);
-            String sign = rsaHex("h=" + loginHash + "&s=" + (seq + b64.length()));
-            String body = "sign=" + sign + "\r\n" + "data=" + b64 + "\r\n";
+            /* the same body run() sends: this firmware takes the plain CGI body plus the TokenID
+               header. The AES envelope and RSA signature that used to be computed here were never
+               sent, so they are gone rather than left looking like a protocol that exists. */
+            String plain = "[" + oid + "#0,0,0,0,0,0#0,0,0,0,0,0]0," + count + "\r\n" + a;
             sb.append("TokenID=").append(mask(token)).append(" plain: ").append(cut(plain, 110)).append("\n");
-            byte[] resp = rawBytes("/cgi?" + act, "POST", plain.substring(plain.indexOf('[')), true);
-            String first = new String(resp, "ISO-8859-1");
-            if (first.contains("404") || first.contains("500")) {
-                sb.append("classic gave ").append(first.split("\r\n")[0]).append("\n");
-                resp = rawBytes("/cgi", "POST", plain, true);
-            }
+            byte[] resp = rawBytes("/cgi?" + act, "POST", plain, true);
             String all = new String(resp, "ISO-8859-1");
             int sep = all.indexOf("\r\n\r\n");
             String head = sep < 0 ? all : all.substring(0, sep);
@@ -487,7 +484,9 @@ public class RouterClient {
         for (String raw : resp.split("\n")) {
             String line = raw.replace("\r", "").trim();
             if (line.isEmpty()) continue;
-            int br = line.indexOf('[');
+            /* only a line that STARTS with '[' is a record header: a device called «Ahmed [TV]»
+               carries a bracket in its name, and reading that as a header split the record in two */
+            int br = line.startsWith("[") ? 0 : -1;
             if (br >= 0) {
                 int close = line.indexOf(']', br);
                 if (close < 0) continue;
@@ -592,7 +591,13 @@ public class RouterClient {
     }
 
     public void useHost(String ip) {
-        if (!ip.equals(host)) clearTls();
+        if (!ip.equals(host)) {
+            clearTls();
+            /* another router must never inherit the previous one's session cookies */
+            cookies.clear();
+            token = "0";
+            loggedIn = false;
+        }
         host = ip;
         https = true;
         port = 443;
@@ -880,12 +885,15 @@ public class RouterClient {
         if (m.find()) {
             try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) { }
         }
-        return body.trim().isEmpty() ? 0 : -1;
+        /* an empty reply proves nothing: treating it as ret=0 accepted a router that answered
+           with nothing at all */
+        return -1;
     }
 
     public static String retMeaning(int ret) {
         switch (ret) {
             case 0: return "تم";
+            case -1: return "مفيش رد واضح من الراوتر";
             case 71233: return "باسورد غلط";
             case 71234: return "الراوتر رفض صيغة الطلب (WEB_ARG)";
             case 71017: return "صيغة بيانات غير صحيحة";

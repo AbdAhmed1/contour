@@ -112,6 +112,8 @@ public class MainActivity extends Activity {
     private TextView devCountLabel;
     private String devCount = "", devStamp = "";
     private TextView matrixView;
+    /** The diagnostic trace is opt-in: the default text he shares carries no session detail. */
+    private boolean diagTrace = false;
     private String lastDiag = "";
 
     static class Host {
@@ -714,8 +716,42 @@ public class MainActivity extends Activity {
 
         TextView note = text(this, "ابعت صورة الشاشة دي. الرسالة: " + (errMsg == null ? "—" : errMsg),
                 13, MUTED, false);
-        note.setPadding(0, dpx(8), 0, dpx(10));
+        note.setPadding(0, dpx(8), 0, dpx(8));
         add(page, note, MATCH_PARENT, WRAP_CONTENT);
+
+        /* the trace (login steps, data calls) is only in the text when he asks for it: the default
+           text is the short one he can paste anywhere. Same row as every other switch in the app. */
+        LinearLayout traceCard = cardBox();
+        LinearLayout traceRow = hrow();
+        traceRow.setPadding(0, dpx(12), 0, dpx(12));
+        LinearLayout traceTxt = new LinearLayout(this);
+        traceTxt.setOrientation(LinearLayout.VERTICAL);
+        traceTxt.addView(text(this, "التتبع الكامل", 15, TXT, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        TextView traceSub = text(this, diagTrace ? "التقرير فيه خطوات الدخول والبيانات"
+                        : "التقرير من غير خطوات الدخول والبيانات", 11, MUTED, false);
+        traceSub.setPadding(0, dpx(4), 0, 0);
+        traceTxt.addView(traceSub, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams traceTxtLp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        traceTxtLp.weight = 1;
+        traceRow.addView(traceTxt, traceTxtLp);
+        final Toggle traceTg = new Toggle(this, diagTrace);
+        View.OnClickListener traceFlip = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                diagTrace = !diagTrace;
+                traceTg.setChecked(diagTrace);
+                showDiag(ip, null);
+            }
+        };
+        traceTg.setOnClickListener(traceFlip);
+        traceRow.setOnClickListener(traceFlip);
+        traceRow.setClickable(true);
+        LinearLayout traceHit = new LinearLayout(this);
+        traceHit.setGravity(Gravity.CENTER);
+        traceHit.addView(traceTg, new LinearLayout.LayoutParams(dpx(46), dpx(26)));
+        traceHit.setOnClickListener(traceFlip);
+        traceRow.addView(traceHit, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
+        add(traceCard, traceRow, MATCH_PARENT, WRAP_CONTENT);
+        add(page, traceCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         final TextView tv = text(this, "بجرب…", 11, TXT, false);
         tv.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -775,12 +811,16 @@ public class MainActivity extends Activity {
                 List<Diag.Probe> probes = Diag.run(ip, gatewayAddress());
                 StringBuilder sb = new StringBuilder();
                 sb.append(wifiInfo()).append("\n\n");
-                if (loginTrace != null && !loginTrace.isEmpty()) {
+                if (diagTrace && loginTrace != null && !loginTrace.isEmpty()) {
                     sb.append("=== login trace\n").append(loginTrace).append("\n");
                 }
-                String dataTrace = router.dataTrace();
-                if (dataTrace != null && !dataTrace.isEmpty()) {
-                    sb.append("=== data trace\n").append(dataTrace).append("\n");
+                if (diagTrace) {
+                    String dataTrace = router.dataTrace();
+                    if (dataTrace != null && !dataTrace.isEmpty()) {
+                        sb.append("=== data trace\n").append(dataTrace).append("\n");
+                    }
+                } else {
+                    sb.append("=== التتبع الكامل مقفول (شغّله من فوق لو محتاجه)\n");
                 }
                 for (Diag.Probe p : probes) {
                     sb.append("=== ").append(p.label).append("\n").append(p.result).append("\n\n");
@@ -2412,6 +2452,13 @@ public class MainActivity extends Activity {
 
     private void reloginAfterReboot(final TextView st, final TextView sub, final String ip,
                                     final String user, final String pwd) {
+        /* only for a router this phone has already logged into (a confirmed pin) and only for a
+           reboot this app started: anything else gets the manual connect screen */
+        if (!Pins.has(ip)) {
+            st.setText("الراوتر قام");
+            sub.setText("ادخل بالباسورد من شاشة الاتصال — مش هدخل لوحدي على راوتر لسه ماتسجلش.");
+            return;
+        }
         new Thread(new Runnable() {
             @Override public void run() {
                 RouterClient.bindToWifi(MainActivity.this);
@@ -3940,7 +3987,7 @@ public class MainActivity extends Activity {
     }
 
     void checkQuotaAlerts() {
-        UsageStore.Quota q = usage.quota(UsageStore.SELF);
+        UsageStore.Quota q = usage.peek(UsageStore.SELF);
         if (q.bytes <= 0) return;
         int pct = usage.percent(UsageStore.SELF);
         if (pct >= 50 && q.alert50) usage.addAlert(UsageStore.SELF, "الموبايل ده", "50", "وصلت 50% من كوتة الشهر");

@@ -422,3 +422,61 @@ The device-bound invite proposal is not in this build: it changes what an invite
 user's decision.
 
 Build: versionCode 68 / versionName 6.8, invite code format v3.
+
+## v69 — the fourth review (fifteen points)
+
+Checked against v68 one by one. All fifteen were real except where noted.
+
+RouterClient:
+1. `parse()` read `]` anywhere in a line as the end of a record header. True: a device named «Ahmed [TV]»
+   produced `hostName=Ahmed [TV]`, and `line.indexOf('[')` started a header at that bracket, so the record
+   was cut in two and the rest of the device's fields landed in a record with no stack. A header now has to
+   be the first character of the line (`line.startsWith("[")`), which is what the firmware emits.
+2. `dtOne()` computed an AES envelope and an RSA signature and then sent the plain body. True as to the dead
+   work: `plain`, `b64`, `sign` were built and only `plain.substring(...)` went out. The reviewer's «and is
+   unused» is not right — `dataTrace()` calls it three times and it is in the trace he can turn on — so the
+   method stayed and the envelope, the signature and the 404/500 retry that re-sent the same body are gone.
+3. Redaction missed single-quoted tokens. True: the pattern only matched `token="…"` while the parser reads
+   `token\s*=\s*["']…["']`. Added the single-quoted form and a bare `token=abc123` form.
+4. `retOf()` returned 0 for an empty body, and 0 means success. True: a router that answered with nothing was
+   read as a successful login. It now returns -1, and `retMeaning(-1)` says «مفيش رد واضح من الراوتر».
+5. Changing the host reset TLS but kept cookies, the token and `loggedIn`. True: the session of the previous
+   router carried into the next one. `useHost()` now clears all three when the host actually changes.
+
+UsageStore:
+6. A device with no measurement showed its whole quota as free. True: `remaining()` returned `bytes - max(0,
+   usage)`, and `usage()` is -1 for a device the phone never measured, so the -1 became 0 and the whole quota
+   read as remaining. `remaining()` now returns -1 and the screens say «مش متقاس» (`Screens.remainText`).
+7. Rounding could call a quota exhausted at 99.5%. True: `Math.round` at 995/1000 gave 100 while bytes were
+   left. It floors now and caps at 99 while any byte remains.
+8. A read created an empty quota entry. True: `quota()` inserts, and the usage screen, the device detail and
+   the quota sheet all called it, so opening a screen wrote a zero-byte quota into the file. Reads use
+   `peek()`, which returns a shared empty quota and never inserts. Writes still use `quota()`.
+9. Writes went straight at `usage.json`. True: a throw mid-write left a truncated file that the next load
+   could not parse, and that lost the invites too. `save()` writes `usage.json.tmp`, `getFD().sync()`, then
+   renames over the real file (with a copy fallback if the rename fails).
+10. Migration re-sealed every invite on every load. True: `migrate()` ran the sealing loop unconditionally and
+    only the return value was gated. It returns early unless `needsMigration`.
+11. A single `read()` could come back partial. True: `in.read(buf)` was called once and its count used as the
+    whole file. Now it loops until the buffer is full or the stream ends.
+12. One malformed invite stopped the invites after it. True: the loop had no per-item guard, and one bad row
+    threw out of `fromJson` and dropped the rest. Each invite is read in its own try/catch now.
+13. `periodStart` was stored and never read. True: nothing in the app read it; it is out of `Quota`, out of
+    the JSON, and the line in the quota sheet that set it is gone.
+
+Two more:
+14. Automatic relogin after a reboot. True as a gap: `reloginAfterReboot` sent the saved admin password as
+    soon as any page came back, with no check that this phone had ever logged into that router. It now
+    returns to the manual connect screen unless `Pins.has(ip)`. The «the reboot was started by the app» half
+    was already true by construction — the only caller is `doReboot()` → `waitForRouter()`.
+15. The diagnostic trace was in the default shared text. True: `getTrace()` and `dataTrace()` were appended
+    to the text the copy button takes, whether or not he wanted them. The diagnostic screen now has a
+    «التتبع الكامل» switch, off by default; when it is off the text carries the probe results and says the
+    trace is switched off.
+
+Held from v68, in this build: the external-link sheet's secondary button reads «افتحه», and the
+certificate-changed sheet's primary reads «تمام، ارفض الشهادة الجديدة» (it says what it does: it refuses the
+new certificate and keeps the pinned one). The emphasis on that sheet stays on the button that keeps the
+current certificate.
+
+Build: versionCode 69 / versionName 6.9, invite code format v3.
