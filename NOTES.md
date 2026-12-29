@@ -324,3 +324,53 @@ the row from `Screens.toggleRow` — so all four follow from the one change. The
 right: accent when on, grey when off.
 
 Build: versionCode 66 / versionName 6.6, invite code format v3.
+
+## v67 — the second security review
+
+Sanad's second review was written against v64. Each point checked against the code as it stands after
+v66; the ones already closed are marked so.
+
+1. Token reusable and exposed, no pinning. Pinning was added in v65, and this build tightens when it
+   counts: the first handshake only records a *candidate* key, and `Pins.confirm` promotes it to the
+   pin when the router has actually answered a login. Until then another key may replace the candidate,
+   because on the very first connection the app cannot yet tell the router from a captive portal on the
+   same network. The token itself is never written to disk, never put in a URL, and the trace prints it
+   as `***(len)`.
+2. Automatic relogin and a prefilled password. Real, and changed: the connect screen no longer loads the
+   saved password into its field (an empty field means «use the saved one», and the field says so as a
+   hint), so the password is not in a view that the eye button can reveal, and the settings screen shows
+   «محفوظ ومشفر على الموبايل» instead of the password. The only automatic login is one attempt after a
+   reboot the user asked for, and it runs only after `/` answers.
+3. Process-wide cookie jar. Real: `CookieHandler.setDefault(new CookieManager(null, ACCEPT_ALL))` put
+   every cookie in the process into one jar. Removed. This client already parses `Set-Cookie` out of the
+   router's replies and sends the cookies back itself, so the jar was never needed.
+4. Retries on a stale status. Real: `login()` retries when `lastStatus == 0`, and `lastStatus` was left
+   over from the previous request, so a failed credential attempt could be read as a transport failure.
+   `doLogin` now resets `lastStatus` and `lastHead` before it starts, so the retry rule describes this
+   attempt only. The client-side 60-second cooldown between attempts and the one-attempt reboot login are
+   unchanged.
+5. A leftover plain-HTTP path. Real: `get`/`post` had an `if (!https)` branch built on
+   `HttpURLConnection` that would have sent `TokenID` over `http://`. `https` is set to true before every
+   login, so the branch was unreachable, but it is gone now, along with `open()` and its reader.
+6. Login-page detection looping. `get()` follows at most four redirects and then the login-page test
+   (`wizard` or a missing token) ends the attempt with an error, so there is no loop. What was open is
+   the first-connection case, and the candidate-then-confirm rule in (1) closes it: a captive portal can
+   present a certificate, but it cannot answer `/cgi/login` with `ret=0`, so it never becomes the pin.
+7. Diagnostics exposing the SSID, a MAC and device data. Real for the trace, which is the text the app
+   invites him to share. `redact()` now masks `SSID=` / `X_TP_SSID=`, keeps only the first two octets of
+   any MAC, and masks the value of any `Set-Cookie` whatever the cookie is called (it used to know only
+   `JSESSIONID`). The app's own screens still show the SSID and MACs: that is his own UI, not shareable
+   text.
+8. A legacy endpoint with a signature sequence that does not increment. Not changed, and here is why: the
+   sequence is the router's own anti-replay counter. The app reads it fresh from `/cgi/getParm` at the
+   start of every login and signs `h=<md5(user+pwd)>&s=<seq+len>`; it never reuses a value it read
+   earlier. Whether the counter advances between logins is the router's behaviour, and making the client
+   invent its own increment would either break the signature the router expects or do nothing, with no
+   way to test it from here. What the app can do it already does: the login request only travels inside
+   the pinned TLS connection, so a replay needs the router's private key or a position on the wire that
+   the pin makes useless.
+
+Kept as they were, because Sanad was right about them: `CredentialStore` still encrypts the saved
+password with AES-GCM under an Android Keystore key, and no plaintext password is written to preferences.
+
+Build: versionCode 67 / versionName 6.7, invite code format v3.

@@ -10,9 +10,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
-import java.net.CookieHandler;
-import java.net.CookieManager;
-import java.net.CookiePolicy;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -89,6 +86,12 @@ public class RouterClient {
         o = o.replaceAll("JSESSIONID=[^;}\\s]+", "JSESSIONID=***");
         // the Wi-Fi password comes back out of LAN_WLAN replies; it must never reach a shareable text
         o = o.replaceAll("(?i)(X_TP_PreSharedKey\\s*=\\s*)[^\\r\\n]*", "$1***");
+        // the SSID names the household network, and a MAC names a device: shareable text keeps neither
+        o = o.replaceAll("(?i)(\\bSSID\\s*[=:]\\s*)[^\\r\\n&;]*", "$1***");
+        o = o.replaceAll("(?i)(\\bX_TP_SSID\\s*[=:]\\s*)[^\\r\\n&;]*", "$1***");
+        o = o.replaceAll("(?i)\\b([0-9a-f]{2}[:-][0-9a-f]{2}[:-])[0-9a-f]{2}([:-][0-9a-f]{2}){3}\\b", "$1**:**:**:**");
+        // any cookie the router sets, whatever its name
+        o = o.replaceAll("(?i)(set-cookie\\s*:\\s*[^=;\\s]+=)[^;\\r\\n]*", "$1***");
         o = o.replaceAll("(?i)(\\bWpaPsk\\s*=\\s*)[^\\r\\n]*", "$1***");
         return o;
     }
@@ -192,10 +195,15 @@ public class RouterClient {
         loggedIn = false;
         sessionLost = false;
         lastError = "";
+        /* the retry rule in login() reads this; it has to describe THIS attempt, not the last one */
+        lastStatus = 0;
+        lastHead = "";
         String stage = "getParm";
         trace = new StringBuilder();
         try {
-            CookieHandler.setDefault(new CookieManager(null, CookiePolicy.ACCEPT_ALL));
+            /* no process-wide CookieManager: every cookie this client uses is parsed out of the
+               router's own replies (parseHttp) and sent back by buildRequest, so nothing leaks into
+               a jar that other connections in this process would share */
 
             // pre-check: what does the router serve, and is it locked out?
             stage = "precheck";
@@ -287,6 +295,8 @@ public class RouterClient {
             } catch (Throwable ignored) { }
             loggedIn = true;
             sessionLost = false;
+            /* the router answered a login: the key this phone used is the router's, so it is pinned */
+            Pins.confirm(host);
             return true;
         } catch (Pins.Mismatch pm) {
             pinChanged = true;
@@ -592,10 +602,6 @@ public class RouterClient {
     }
 
     private String get(String path) throws Exception {
-        if (!https) {
-            HttpURLConnection c = open(path, "GET");
-            return read(c);
-        }
         String body = raw(path, "GET", null, false);
         int hops = 0;
         while (lastLocation != null && hops++ < 4) {
@@ -612,46 +618,9 @@ public class RouterClient {
     }
 
     private String post(String path, String body, boolean withToken) throws Exception {
-        if (https) return raw(path, "POST", body, withToken);
-        HttpURLConnection c = open(path, "POST");
-        if (withToken) c.setRequestProperty("TokenID", token);
-        c.setRequestProperty("Content-Type", "text/plain");
-        c.setDoOutput(true);
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        c.setFixedLengthStreamingMode(bytes.length);
-        OutputStream os = c.getOutputStream();
-        os.write(bytes);
-        os.flush();
-        os.close();
-        return read(c);
-    }
-
-    private HttpURLConnection open(String path, String method) throws Exception {
-        URL u = new URL("http://" + host + path);
-        HttpURLConnection c = (HttpURLConnection) u.openConnection();
-        c.setRequestMethod(method);
-        c.setConnectTimeout(6000);
-        c.setReadTimeout(9000);
-        c.setRequestProperty("Referer", "http://" + host + "/");
-        c.setRequestProperty("Accept", "*/*");
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) OrvoRouter/1.0");
-        c.setInstanceFollowRedirects(true);
-        return c;
-    }
-
-    private String read(HttpURLConnection c) throws Exception {
-        int code = c.getResponseCode();
-        InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        if (is != null) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            is.close();
-        }
-        c.disconnect();
-        if (code >= 500) throw new Exception("خطأ من الراوتر " + code);
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        /* TLS only. There is no plain-HTTP path left in this client: the session token never leaves
+           the phone unencrypted, and the pinned certificate is what makes that meaningful. */
+        return raw(path, "POST", body, withToken);
     }
 
     /* ----------------------------------------------------------------- raw TLS (BouncyCastle) */

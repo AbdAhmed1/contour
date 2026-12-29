@@ -48,6 +48,13 @@ public final class CredentialStore {
         }
     }
 
+    /** True when a password is saved, without decrypting it into memory. */
+    public static boolean has(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        return !prefs.getString(PASSWORD_KEY, "").isEmpty()
+                || !prefs.getString(OLD_PASSWORD_KEY, "").isEmpty();
+    }
+
     public static boolean save(Context context, String password) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         if (password == null || password.isEmpty()) {

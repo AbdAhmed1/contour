@@ -121,6 +121,10 @@ public class RenderTest {
         call(a, "showSettings");
         shoot(a, "06-settings");
 
+        // 6b. the connect screen: the password field is empty, the saved one is a hint
+        call(a, "showConnect");
+        shoot(a, "11-connect");
+
         // 7b. the other three switches: network (on), usage, and the quota sheet
         a.hiddenSsid = "1";
         call(a, "showNetwork");

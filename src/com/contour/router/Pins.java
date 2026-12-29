@@ -26,6 +26,7 @@ public class Pins {
 
     private static final String PREFS = "contour";
     private static final String KEY = "pin_";
+    private static final String PENDING = "pin_pending_";
 
     private static Context app;
 
@@ -86,8 +87,11 @@ public class Pins {
     }
 
     /**
-     * Learns the key on first contact, and refuses any later key that differs. Fails closed: with no
-     * app context there is nowhere to remember a key, so nothing is trusted.
+     * The key seen on the first handshake is only a candidate until the router proves itself by
+     * accepting a login (see {@link #confirm}). Until then another key may replace it, because on the
+     * very first connection the app cannot yet tell the router from a captive portal on the same
+     * network. Once confirmed, any different key fails the handshake before a request is written.
+     * Fails closed: with no app context there is nowhere to remember a key, so nothing is trusted.
      */
     public static void verify(String host, byte[] spki) throws Mismatch {
         if (app == null) throw new Mismatch(host);
@@ -96,10 +100,26 @@ public class Pins {
         SEEN.put(host, fp);
         String known = pinned(host);
         if (known.isEmpty()) {
-            p().edit().putString(KEY + host, fp).apply();
+            /* nothing confirmed yet: remember it as the candidate */
+            p().edit().putString(PENDING + host, fp).apply();
             return;
         }
         if (!MessageDigest.isEqual(known.getBytes(), fp.getBytes())) throw new Mismatch(host);
+    }
+
+    /** The router answered a login: the key this phone just used is the router's, so it is pinned. */
+    public static void confirm(String host) {
+        if (app == null) return;
+        String pending = p().getString(PENDING + host, "");
+        String seen = SEEN.get(host);
+        String take = (seen != null && !seen.isEmpty()) ? seen : pending;
+        if (take == null || take.isEmpty()) return;
+        p().edit().putString(KEY + host, take).remove(PENDING + host).apply();
+    }
+
+    /** True while the router's key is only a candidate: no login has succeeded against it yet. */
+    public static boolean provisional(String host) {
+        return !has(host) && app != null && !p().getString(PENDING + host, "").isEmpty();
     }
 
     public static void verify(String host, X509Certificate cert) throws Mismatch {
@@ -130,6 +150,6 @@ public class Pins {
     /** Forgets the learned key, so the next handshake is learned again. Only the user asks for this. */
     public static void forget(String host) {
         if (app == null) return;
-        p().edit().remove(KEY + host).apply();
+        p().edit().remove(KEY + host).remove(PENDING + host).apply();
     }
 }

@@ -516,7 +516,10 @@ public class MainActivity extends Activity {
         LinearLayout card = cardBox();
         final EditText nameField = field(prefs.getString("user", "admin"), false);
         final EditText ipField = field(prefs.getString("ip", "192.168.1.1"), false);
-        final EditText pwdField = field(CredentialStore.load(this), true);
+        /* The saved password stays in the Keystore and is used when this field is left empty: it is
+           never written into a text field, where the eye button could put it on screen. */
+        final EditText pwdField = field("", true);
+        pwdField.setHint(CredentialStore.has(this) ? "الباسورد المحفوظ" : "باسورد الراوتر");
         fieldRow(card, "اسم المستخدم", nameField, false);
         fieldRow(card, "IP الراوتر", ipField, false);
         fieldRow(card, "الباسورد", pwdField, true);
@@ -553,7 +556,8 @@ public class MainActivity extends Activity {
         btn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final String ip = ipField.getText().toString().trim();
-                final String pwd = pwdField.getText().toString();
+                String typedPwd = pwdField.getText().toString();
+                final String pwd = typedPwd.isEmpty() ? CredentialStore.load(MainActivity.this) : typedPwd;
                 String rname = nameField.getText().toString().trim();
                 if (rname.isEmpty()) rname = "admin";
                 final String user = rname;
@@ -2231,14 +2235,12 @@ public class MainActivity extends Activity {
 
         LinearLayout pw = hrow();
         pw.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
-        pw.setPadding(dpx(16), dpx(4), dpx(16), dpx(4));
-        EditText pf = field(CredentialStore.load(this), true);
-        pf.setBackground(null);
-        pf.setFocusable(false);
-        pf.setPadding(0, dpx(10), 0, dpx(10));
+        pw.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        TextView pv = text(this, CredentialStore.has(this) ? "محفوظ ومشفر على الموبايل" : "مفيش باسورد محفوظ",
+                13, CredentialStore.has(this) ? MUTED : RED, false);
         LinearLayout.LayoutParams pflp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         pflp.weight = 1;
-        pw.addView(pf, pflp);
+        pw.addView(pv, pflp);
         pw.addView(new Icon(this, Icon.LOCK, MUTED, 16), new LinearLayout.LayoutParams(dpx(16), dpx(16)));
         add(col, pw, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
