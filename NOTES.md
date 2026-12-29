@@ -296,6 +296,14 @@ UX.
 15. Ended invites. Expired and revoked invites offer «احظر جهازه» / «شيله من القائمة» instead of
     stopping at a status chip.
 
+From the renders, after the review work: the speed row opened on 0 with no chip lit, which is a value
+that row does not accept, so it opens on «بلا حد» (a cap is opt-in) and the field and the lit chip agree
+on entry; the settings action rows could overdraw their own label, so the label column takes the leftover
+width and is capped at two lines with an ellipsis while the button gets a 96–116dp box, and the row clips
+its children; the device search field's EditText hint is not painted by every renderer, so the
+placeholder is its own TextView («دوّر على جهاز بالاسم أو العنوان»), and «تحديث القائمة» sits on its own
+line under the count. `render/` in the repo draws these screens to PNG without a device (see BUILD.md).
+
 Docs. `README.md` and `BUILD.md` said v56 and v59 while this file was at v64; both now describe v65 and
 the v3 code format, and `BUILD.md` documents the pin.
 
