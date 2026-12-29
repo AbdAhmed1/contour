@@ -748,6 +748,15 @@ class Screens {
         LinearLayout wrap = new LinearLayout(c);
         wrap.setOrientation(LinearLayout.VERTICAL);
         add(wrap, a.label(label + "  ·  " + unit), MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(wrap, fieldBody(initial, unit, which, min, max, range), MATCH_PARENT, WRAP_CONTENT);
+        return wrap;
+    }
+
+    /** The input and its range error, without a label line. */
+    private LinearLayout fieldBody(String initial, String unit, final int which,
+                                   final double min, final double max, final String range) {
+        LinearLayout wrap = new LinearLayout(c);
+        wrap.setOrientation(LinearLayout.VERTICAL);
 
         final android.widget.EditText in = new android.widget.EditText(c);
         in.setText(initial);
@@ -818,20 +827,19 @@ class Screens {
         LinearLayout wrap = new LinearLayout(c);
         wrap.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout row = a.hrow();
-        TextView l = a.label(label);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-        llp.weight = 1;
-        row.addView(l, llp);
-        add(wrap, row, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        /* label and unit on one line, the same line in both states */
+        add(wrap, a.label(label + "  ·  " + unit), MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         if (unlimited) {
-            TextView note = muted("بلا حد — مفيش رقم بيتحسب على البُعد ده", 11);
-            note.setPadding(dpx(2), dpx(6), dpx(2), 0);
-            add(wrap, note, MATCH_PARENT, WRAP_CONTENT);
+            /* same box, same height as the field, so nothing jumps when the chip is tapped */
+            TextView note = text(c, "بلا حد — مفيش رقم بيتحسب على البُعد ده", 11, MUTED, false);
+            note.setGravity(Gravity.CENTER_VERTICAL);
+            note.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
+            note.setPadding(dpx(16), 0, dpx(16), 0);
+            add(wrap, note, MATCH_PARENT, dpx(52), dpx(8));
         } else {
             String initial = which == 1 ? numText(value) : String.valueOf(value);
-            add(wrap, numField("", initial, unit, which, min, max, range), MATCH_PARENT, WRAP_CONTENT);
+            add(wrap, fieldBody(initial, unit, which, min, max, range), MATCH_PARENT, WRAP_CONTENT);
         }
         return wrap;
     }
@@ -998,6 +1006,9 @@ class Screens {
         TextView note = muted("اللي معندوش التطبيق مش هيشوف حاجة: الكود بيفتح التطبيق. لو مش عايزه، ادي الباسورد وخلاص.", 11);
         note.setPadding(0, dpx(12), 0, 0);
         add(col, note, MATCH_PARENT, WRAP_CONTENT);
+
+        /* the chips have to show the values the screen opened with, not only the ones typed */
+        refreshChips();
     }
 
     private LinearLayout chips(String[] labels, long[] values, long[] state, final int which) {

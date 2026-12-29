@@ -209,3 +209,26 @@ the native-graphics capture (text measured, not drawn), so the chips do not use
 it. Device rendering was never the problem; the capture was.
 
 Build: versionCode 63 / versionName 6.3, invite code format still v2.
+
+## v64 — one label line, and the same height in both states
+
+Two defects from the v63 renders:
+
+1. The unit was orphaned. `numField` drew its own `label + "  ·  " + unit` line while
+   `unlimitedRow` drew the label separately, so a dimension with a limit showed
+   «الكوتة» on one line and «· جيجا» alone on the next. The label and its unit are now
+   one right-aligned line in every state: «المدة · دقيقة», «الكوتة · جيجا»,
+   «أقصى سرعة · Mbps». `numField` was split into the label line plus `fieldBody`, so
+   the dimension rows draw the label once and add only the field.
+
+2. The row jumped when «بلا حد» was tapped: the field disappeared and a short note
+   took its place. The unlimited state now shows a box of exactly the field's size
+   (52dp, same radius, fill and border, 8dp above) holding «بلا حد — مفيش رقم
+   بيتحسب على البُعد ده», so the three sections sit at the same y in all three
+   states and nothing moves when a chip is tapped.
+
+Also fixed: the chips never showed the values the screen opened with, because
+`refreshChips()` only ran from the number field's text watcher. It now runs once at
+the end of `showGuest`, so the chip that matches the current value is lit on entry.
+
+Build: versionCode 64 / versionName 6.4, invite code format still v2.
