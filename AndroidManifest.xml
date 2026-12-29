@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="com.contour.router"
-    android:versionCode="65"
-    android:versionName="6.5">
+    android:versionCode="66"
+    android:versionName="6.6">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 

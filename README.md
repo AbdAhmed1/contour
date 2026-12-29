@@ -14,9 +14,11 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v65 (versionCode 65, versionName 6.5)
+## Current build: v66 (versionCode 66, versionName 6.6)
 
-- The certificate review and the invite review, in one build:
+- v66 is one line: the on/off switch mirrors itself in the right-to-left UI, so «off» draws its knob on the
+  right and «on» on the left. Every switch in the app is the same view, so all four follow.
+- The certificate review and the invite review, in one build (v65):
   - the router's certificate is remembered on the first successful handshake and a different one is
     refused before a request is written, with a screen that explains both fingerprints and one control
     to trust a replaced router (Settings → «ثقة شهادة الراوتر»);

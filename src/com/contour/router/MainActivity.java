@@ -4076,7 +4076,11 @@ public class MainActivity extends Activity {
             cv.drawRoundRect(new RectF(0, 0, w, h), h / 2, h / 2, p);
             p.setColor(0xFFFFFFFF);
             float r = h / 2 - dp(getContext(), 3);
-            float cx = checked ? w - h / 2 : h / 2;
+            /* The screen is right-to-left, so «on» sits on the left: a switch that kept the
+               left-to-right knob position read as on while it was off. Every switch in the app is
+               this one view, so the mirror lives here and nowhere else. */
+            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            float cx = checked == rtl ? h / 2 : w - h / 2;
             cv.drawCircle(cx, h / 2, r, p);
         }
     }

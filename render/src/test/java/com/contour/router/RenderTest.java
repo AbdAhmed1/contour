@@ -22,7 +22,7 @@ import java.lang.reflect.Method;
 public class RenderTest {
 
     private static final int W = 1080, H = 2400;
-    private static final String OUT = System.getProperty("render.out", "render/build/renders");
+    private static final String OUT = "/workspace/renders";
 
     private static void shoot(MainActivity a, String name) throws Exception {
         View root = a.getWindow().getDecorView();
@@ -120,6 +120,16 @@ public class RenderTest {
         // 6. settings, with the certificate row
         call(a, "showSettings");
         shoot(a, "06-settings");
+
+        // 7b. the other three switches: network (on), usage, and the quota sheet
+        a.hiddenSsid = "1";
+        call(a, "showNetwork");
+        shoot(a, "08-network-switch-on");
+        a.hiddenSsid = "0";
+        call(a, "showUsage");
+        shoot(a, "09-usage");
+        a.openQuotaSheet(com.contour.router.UsageStore.SELF, "كوتة الشهر", null);
+        shoot(a, "10-quota-sheet");
 
         // 7. the certificate-changed sheet, with a learned key and a different one presented
         byte[] was = new byte[64];

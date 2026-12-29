@@ -311,3 +311,16 @@ Robolectric note (carried over): `setSingleLine(true)` on the chips makes their 
 native-graphics capture, so the chips still do not use it.
 
 Build: versionCode 65 / versionName 6.5, invite code format v3 (v2 codes are refused with a reason).
+
+## v66 — the switch knows which way the screen runs
+
+One defect, found in the v65 settings render: the developer switch was off, its subtitle said the
+technical information was hidden, and its knob sat on the left. `Toggle` drew the knob in absolute
+coordinates (`checked ? w - h/2 : h/2`), which is the left-to-right convention; in a right-to-left screen
+an off switch therefore looked on. It now asks the view which way it runs (`getLayoutDirection()`), so
+«off» draws the knob on the right and «on» on the left. Every switch in the app is this one view — the
+developer switch in settings, «إخفاء الشبكة» in the network screen, the on/off row in the quota sheet and
+the row from `Screens.toggleRow` — so all four follow from the one change. The track colour was already
+right: accent when on, grey when off.
+
+Build: versionCode 66 / versionName 6.6, invite code format v3.
