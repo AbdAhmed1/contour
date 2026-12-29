@@ -182,6 +182,7 @@ public class UsageStore {
                 j.put("c", i.createdAt); j.put("tok", i.token); j.put("rv", i.revoked);
                 j.put("ne", i.noExpiry); j.put("nq", i.noQuota); j.put("ns", i.noSpeed);
                 j.put("role", i.role);
+                j.put("ssid", i.ssid); j.put("psk", i.psk);
                 iv.put(j);
             }
             o.put("invites", iv);
@@ -239,6 +240,12 @@ public class UsageStore {
                     in.noExpiry = j.optBoolean("ne"); in.noQuota = j.optBoolean("nq");
                     in.noSpeed = j.optBoolean("ns");
                     in.role = j.optString("role", "guest");
+                    in.ssid = j.optString("ssid", ""); in.psk = j.optString("psk", "");
+                    /* an invite stored before v3 has no network credentials and an old token: it
+                       cannot be shown, verified or re-signed, and the screens say so instead of
+                       drawing a QR that leads nowhere */
+                    in.stale = in.ssid.isEmpty() || !in.token.startsWith(Invite.PREFIX);
+                    in.signed = !in.stale;
                     if (in.noExpiry) in.expiresAt = 0;
                     invites.add(in);
                 }

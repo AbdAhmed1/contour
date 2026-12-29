@@ -232,3 +232,74 @@ Also fixed: the chips never showed the values the screen opened with, because
 the end of `showGuest`, so the chip that matches the current value is lit on entry.
 
 Build: versionCode 64 / versionName 6.4, invite code format still v2.
+
+## v65 — the certificate review and the invite review
+
+Two reviews landed together: one security, one UX. Each finding was checked against the code first;
+what was real is fixed, what was not is recorded here.
+
+Security.
+
+1. Certificate pinning. `Tls` parsed the router's certificate and then used its key without checking
+   it, so anyone on the same Wi-Fi could answer in the router's place and collect the admin password.
+   `Pins` now remembers the certificate's public key (SHA-256 of the SPKI) on the first successful
+   handshake and refuses any other key before the client key exchange; the same check runs in the
+   BouncyCastle fallback through a pinned `X509TrustManager`. Settings → «ثقة شهادة الراوتر» shows the
+   learned fingerprint and can forget it, and a refused login opens a sheet with both fingerprints and
+   one button to trust the new certificate, which is what replacing the router looks like.
+2. Guest verification. The v2 tag was an HMAC with a secret that lived only on the owner's phone, so a
+   guest could only print «مش متحقق». The v3 tag is keyed from the network secret the code carries
+   (`SHA-256("waslatbayti-invite-v3" 0x00 SSID 0x00 PSK)`), so a guest derives the same key and checks
+   the code itself. What that proves, and what it does not, is on the guest screen in plain Arabic: the
+   code was written by someone who knew this network's password and has not been edited since; it does
+   not prove who wrote it, because without a server or an out-of-band key there is nothing to compare
+   against, and a code naming another network is signed with that network's password. So the screen
+   names the network before the password is used, and refuses to show a password for a code whose tag
+   does not match.
+3. Fields after a bad signature. `decode` used to parse every field and set `signed` afterwards. It now
+   computes the tag over the payload bytes and compares it before handing back an invite: a bad tag
+   returns an error and no fields.
+4. Constant time. `Invite.parse` compared the tag with `String.equals`. Both paths now compare bytes
+   with `MessageDigest.isEqual`; the padding/MAC path in `Tls` already did.
+5. Invite ids. They were a 32-bit `String.hashCode`. `InviteCode.newId()` draws 8 random bytes and the
+   code carries all 8, so ids are 64 bits and two invites cannot share one. 500 created in a row, no
+   collision.
+6. Expiry on a connected guest. The guest screen rendered its countdown once. It now re-renders every
+   15 seconds while the invite is live, and at zero it drops the join button and the password and says
+   the invite has ended; the owner's card follows its own countdown the same way.
+7. Padding oracle. `readRecord` threw a different message for bad padding than for a bad MAC, and
+   checked only the last padding byte. It now checks every padding byte, computes the MAC either way,
+   and fails with one message for both. A middleman cannot reach this code once the pin is in place;
+   this is the second lock.
+
+UX.
+
+8. One invite at a time. The QR screen hid everything behind the newest live invite, and «إذن لضيف
+   تاني» revoked the current one on the spot. The screen is now a list: every invite with its own state
+   (شغال / خلص وقته / اتلغى / من نسخة قديمة), its own actions, and «إذن جديد» beside it. Revoking asks
+   first, and says that the guest keeps the Wi-Fi password so the next step is blocking the device.
+9. «بلا حد» and «دائم». The owner's card printed `فاضل ` + `leftText(-1)`, which read «فاضل خلص», and a
+   zero quota read as «مفيش». Unlimited, permanent and no-quota states now say what they are.
+10. Name and scroll. Every chip tap rebuilt the screen, and the name field was only written back on
+    «اعمل الإذن», so a typed name vanished. The name is now written back as it is typed, a chip tap
+    rewrites the field and the chips in place, and the page puts itself back where it was.
+11. Codes inside a message. `openTypedInvite` required the whole text to be the code. `InviteCode.read`
+    now tries the whole text, the longest run of code characters, and each long token, and accepts the
+    first that verifies, so a code pasted out of WhatsApp with words around it opens.
+12. Decimals. Minutes, Mbps and device count are whole things and a quota takes one decimal; anything
+    finer now shows «مفيش كسور هنا» instead of being rounded silently.
+13. Long names. Rows wrap to two lines, and tapping the card opens the full record with the name
+    selectable.
+14. Device search and refresh. The field has a clear button, a line says how many devices the search
+    found out of how many are online, an empty result offers «امسح البحث», and the list has a visible
+    «تحديث» with the time it was last read instead of only the silent 8-second poll.
+15. Ended invites. Expired and revoked invites offer «احظر جهازه» / «شيله من القائمة» instead of
+    stopping at a status chip.
+
+Docs. `README.md` and `BUILD.md` said v56 and v59 while this file was at v64; both now describe v65 and
+the v3 code format, and `BUILD.md` documents the pin.
+
+Robolectric note (carried over): `setSingleLine(true)` on the chips makes their text vanish in the
+native-graphics capture, so the chips still do not use it.
+
+Build: versionCode 65 / versionName 6.5, invite code format v3 (v2 codes are refused with a reason).

@@ -1,13 +1,14 @@
-# وصلة بيتي / Contour (com.contour.router) — build notes as of v59 (versionCode 59, versionName 5.9)
+# وصلة بيتي / Contour (com.contour.router) — build notes as of v65 (versionCode 65, versionName 6.5)
 
 Android app for the WE VN020-F3 (TP-Link TD-W9960 family) router.
 Package `com.contour.router` (never change it: it is the update path over the installed build),
 display name «وصلة بيتي», Arabic RTL UI.
 
 ## Tree
-- `src/com/contour/router/` — MainActivity (shell, nav, connect, devices, usage, settings), Screens (v57:
-  owner dashboard, device detail, quota sheet, guest QR, alerts), UsageStore (local usage/quotas/invites),
-  Invite (signed guest token), RouterClient (login + `/cgi?<act>` data path), Tls/BcTls (the router only
+- `src/com/contour/router/` — MainActivity (shell, nav, connect, devices, usage, settings), Screens
+  (owner dashboard, device detail, quota sheet, the invites list, one invite's QR, alerts), UsageStore
+  (local usage/quotas/invites), Invite + InviteCode (the v3 invite code), Pins (trust on first use for
+  the router's certificate), RouterClient (login + `/cgi?<act>` data path), Tls/BcTls (the router only
   speaks TLS 1.0/1.1 with RSA-CBC suites), Diag, UiFetch, FileShareProvider, HelloProbe.
 - `src/io/nayuki/qrcodegen/` — MIT-licensed QR Code generator (Project Nayuki), vendored; the only edit is
   a `getSize()` accessor. The QR is drawn from the invite token, never an image asset.
@@ -51,6 +52,26 @@ $BT/apksigner sign --ks debug.keystore --ks-pass env:KS_PASS --key-pass env:KEY_
   --out build/app-signed.apk build/app-a.apk   # or let it prompt
 $BT/apksigner verify build/app-signed.apk
 ```
+
+## Invite code format (v3, from build 65)
+- One code carries the whole invite: version byte, flags byte (no-expiry / no-quota / no-speed / member),
+  8-byte id, expiry, quota in MB, speed, device count, name, SSID, PSK, then an 8-byte HMAC-SHA256 tag
+  keyed from `SHA-256("waslatbayti-invite-v3" 0x00 SSID 0x00 PSK)`.
+- The tag is checked before any field is used, and it is checked in constant time (`MessageDigest.isEqual`).
+  A guest's phone can check it because the key is derived from the network secret the code carries; it
+  proves the code was written by someone who knew that network's password and has not been edited since.
+  It cannot prove who wrote it: without a server or an out-of-band key there is no authority to compare
+  against, and a code naming a different network is signed with that other network's password. The guest
+  screen says exactly this and names the network before the password is used.
+- The QR is the same code behind `waslatbayti://invite/3.` so the phone's camera app can open it too.
+- A v2 code is refused with a message saying it came from an older build; invites stored by a build
+  before 65 have no network credentials saved, so they are marked stale and the screens say so.
+
+## Router certificate (from build 65)
+- The router serves a self-signed certificate, so there is no CA chain and no hostname to check. The
+  public key is remembered on the first successful handshake (`Pins`) and any later key that differs
+  fails the connection before a request is written. Settings → «ثقة شهادة الراوتر» shows the learned
+  fingerprint and can forget it; a failed login offers the same thing when the key has changed.
 
 ## Signing
 - The same key must sign every build, or Android refuses the update over an installed copy and the app has to be uninstalled first.

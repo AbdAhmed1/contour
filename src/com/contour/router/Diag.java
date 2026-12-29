@@ -103,7 +103,7 @@ public class Diag {
     public static Probe bcTls(String host, int port) {
         javax.net.ssl.SSLSocket s = null;
         try {
-            javax.net.ssl.SSLSocketFactory f = BcTls.factory();
+            javax.net.ssl.SSLSocketFactory f = BcTls.factory(host);
             s = (javax.net.ssl.SSLSocket) f.createSocket();
             s.connect(new java.net.InetSocketAddress(host, port), 6000);
             s.setSoTimeout(8000);

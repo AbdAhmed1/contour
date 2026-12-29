@@ -39,6 +39,9 @@ class Screens {
     private final List<Runnable> chipRefresh = new ArrayList<Runnable>();
     /** which typed fields currently hold a number outside their range */
     private final java.util.Map<Integer, Boolean> badField = new java.util.HashMap<Integer, Boolean>();
+    /** the number field of each dimension, so a chip can rewrite it without rebuilding the screen */
+    private final java.util.Map<Integer, android.widget.EditText> fieldViews =
+            new java.util.HashMap<Integer, android.widget.EditText>();
 
     Screens(MainActivity a) {
         this.a = a;
@@ -777,13 +780,21 @@ class Screens {
         err.setPadding(dpx(2), dpx(6), dpx(2), 0);
         add(wrap, err, MATCH_PARENT, WRAP_CONTENT);
 
+        fieldViews.put(which, in);
         in.addTextChangedListener(new android.text.TextWatcher() {
             public void afterTextChanged(android.text.Editable e) {
                 double v = parseNum(e.toString());
                 boolean bad = Double.isNaN(v) || v < min || v > max;
-                err.setVisibility(bad ? View.VISIBLE : View.GONE);
-                badField.put(which, bad);
-                if (!bad) store(which, v);
+                /* minutes, Mbps and device count are whole things; a GB quota takes one decimal.
+                   Anything finer is refused and said out loud instead of being rounded away. */
+                boolean coarse = false;
+                if (!bad && which != 1 && v != Math.rint(v)) coarse = true;
+                if (!bad && which == 1 && v * 10 != Math.rint(v * 10)) coarse = true;
+                err.setText(coarse ? "مفيش كسور هنا — رقم صحيح" : "من " + range);
+                boolean show = bad || coarse;
+                err.setVisibility(show ? View.VISIBLE : View.GONE);
+                badField.put(which, show);
+                if (!show) store(which, v);
                 refreshChips();
             }
             public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
@@ -883,22 +894,344 @@ class Screens {
         return bmp;
     }
 
-    private Invite activeInvite() {
-        for (int i = a.usage.invites.size() - 1; i >= 0; i--) {
-            Invite in = a.usage.invites.get(i);
-            if (!in.revoked && !in.expired()) return in;
-        }
+    /** The invite whose code is on screen, or null. */
+    private Invite find(String id) {
+        if (id == null || id.isEmpty()) return null;
+        for (Invite in : new ArrayList<Invite>(a.usage.invites)) if (id.equals(in.id)) return in;
         return null;
     }
 
-    void guest() {
-        LinearLayout col = a.body(true);
-        add(col, a.header("ضيف جديد", null), MATCH_PARENT, WRAP_CONTENT);
+    private static String statusOf(Invite in) {
+        if (in.stale) return "من نسخة قديمة";
+        if (in.revoked) return "اتلغى";
+        if (in.expired()) return "خلص وقته";
+        return "شغال";
+    }
 
-        Invite live = activeInvite();
-        if (live != null) {
-            qrCard(col, live);
+    private static int statusColor(Invite in) {
+        if (in.stale) return MUTED;
+        if (in.revoked) return MUTED;
+        if (in.expired()) return RED;
+        return GREEN;
+    }
+
+    /** «عضو البيت · دائم» or «ضيف · فاضل 3 ساعات · 1 جيجا · 10 Mbps». Never «فاضل خلص». */
+    private static String limitsLine(Invite in) {
+        if (in.stale) return "الإذن ده من نسخة قديمة — مش قادر يتقرأ تاني";
+        if (in.isMember()) return "عضو البيت · دائم · بلا كوتة";
+        StringBuilder sb = new StringBuilder("ضيف");
+        if (in.expired()) sb.append(" · الوقت خلص");
+        else sb.append(" · ").append(in.noExpiry ? "بلا حد للوقت" : "فاضل " + leftText(in.secondsLeft()));
+        sb.append(" · ").append(in.noQuota ? "بلا كوتة" : quotaText(in.quotaBytes));
+        if (!in.noSpeed) sb.append(" · ").append(in.speedMbps).append(" Mbps");
+        return sb.toString();
+    }
+
+    private int activeCount() {
+        int n = 0;
+        for (Invite in : a.usage.invites) if (in.active()) n++;
+        return n;
+    }
+
+    /**
+     * The invites screen: every invite he has made, what each one is doing now, and one way in to
+     * making another. Nothing is revoked from here without a confirmation, and an invite for one
+     * guest never touches an invite for another.
+     */
+    void guest() {
+        int keepY = a.pageScroll == null ? 0 : a.pageScroll.getScrollY();
+        LinearLayout col = a.body(true);
+        add(col, a.header("الأذونات", activeCount() == 0 ? "مفيش إذن شغال" : activeCount() + " شغالين"),
+                MATCH_PARENT, WRAP_CONTENT);
+
+        Invite viewing = find(a.viewInviteId);
+        if (viewing != null) {
+            qrScreen(col, viewing);
+        } else if (a.guestForm || a.usage.invites.isEmpty()) {
+            form(col);
+        } else {
+            list(col);
+        }
+        if (keepY > 0 && a.pageScroll != null) {
+            final int y = keepY;
+            a.pageScroll.post(new Runnable() { @Override public void run() { a.pageScroll.scrollTo(0, y); } });
+        }
+    }
+
+    /* ------------------------------------------------------------------ the list */
+
+    private void list(LinearLayout col) {
+        TextView intro = muted("كل إذن هنا مستقل: إلغاء واحد مش بيمس إذن تاني. الكود بيفتح التطبيق عند الضيف، "
+                + "والتطبيق بيوصله بالواي فاي ويعرّفه فاضل له قد إيه.", 13);
+        intro.setPadding(0, dpx(6), 0, 0);
+        add(col, intro, MATCH_PARENT, WRAP_CONTENT);
+
+        List<Invite> all = new ArrayList<Invite>(a.usage.invites);
+        Collections.sort(all, new Comparator<Invite>() {
+            @Override public int compare(Invite x, Invite y) {
+                boolean ax = x.active(), ay = y.active();
+                if (ax != ay) return ax ? -1 : 1;
+                return Long.compare(y.createdAt, x.createdAt);
+            }
+        });
+
+        add(col, a.sectionRow("الإذونات", String.valueOf(all.size())), MATCH_PARENT, WRAP_CONTENT);
+        for (final Invite in : all) add(col, inviteRow(in), MATCH_PARENT, WRAP_CONTENT, dpx(10));
+
+        TextView add = a.bigButton("إذن جديد");
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                a.guestForm = true;
+                a.viewInviteId = "";
+                a.showGuest();
+            }
+        });
+        add(col, add, MATCH_PARENT, dpx(48), dpx(20));
+
+        TextView note = muted("اللي معندوش التطبيق مش هيشوف حاجة: الكود بيفتح التطبيق. لو مش عايزه، ادي الباسورد وخلاص.", 11);
+        note.setPadding(0, dpx(12), 0, 0);
+        add(col, note, MATCH_PARENT, WRAP_CONTENT);
+    }
+
+    /** One invite: who, what state it is in, and only the actions that make sense for that state. */
+    private LinearLayout inviteRow(final Invite in) {
+        LinearLayout box = card();
+        LinearLayout head = a.hrow();
+
+        LinearLayout txt = new LinearLayout(c);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(c, in.guest == null || in.guest.isEmpty() ? "ضيف" : in.guest, 15, TXT, true);
+        /* a long name wraps to two lines instead of vanishing behind an ellipsis */
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        txt.addView(name, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView sub = muted(limitsLine(in), 11);
+        sub.setPadding(0, dpx(4), 0, 0);
+        txt.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        head.addView(txt, tlp);
+
+        TextView state = chip(statusOf(in), statusColor(in));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        slp.setMargins(dpx(8), 0, 0, 0);
+        head.addView(state, slp);
+        box.addView(head, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        LinearLayout acts = a.hrow();
+        acts.setPadding(0, dpx(12), 0, 0);
+        int count = 0;
+
+        if (!in.stale) {
+            TextView code = text(c, in.isMember() ? "الكود" : "كود الضيف", 13, ACCENT, true);
+            code.setGravity(Gravity.CENTER);
+            code.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, c));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dpx(44));
+            clp.weight = 1;
+            code.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    a.viewInviteId = in.id;
+                    a.guestForm = false;
+                    a.showGuest();
+                }
+            });
+            acts.addView(code, clp);
+            count++;
+        }
+
+        if (in.active()) {
+            TextView cancel = text(c, "إلغاء", 13, RED, true);
+            cancel.setGravity(Gravity.CENTER);
+            cancel.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, c));
+            LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(0, dpx(44));
+            xlp.weight = 1;
+            if (count > 0) xlp.setMargins(dpx(8), 0, 0, 0);
+            cancel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { confirmRevoke(in); }
+            });
+            acts.addView(cancel, xlp);
+            count++;
+        } else {
+            TextView remove = text(c, "شيله من القائمة", 13, MUTED, true);
+            remove.setGravity(Gravity.CENTER);
+            remove.setBackground(roundStroke(0x00FFFFFF, STROKE, 12, 1, c));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, dpx(44));
+            rlp.weight = 1;
+            if (count > 0) rlp.setMargins(dpx(8), 0, 0, 0);
+            remove.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    a.usage.invites.remove(in);
+                    a.usage.save(c);
+                    a.showGuest();
+                }
+            });
+            acts.addView(remove, rlp);
+            count++;
+        }
+        box.addView(acts, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+        /* an ended invite is not a dead end: it still says how to cut the device off */
+        if (in.expired() && !in.revoked && !in.stale) {
+            TextView cut = text(c, "الوقت خلص — اقفل جهازه من الراوتر", 13, ACCENT, true);
+            cut.setGravity(Gravity.CENTER);
+            cut.setMinHeight(dpx(48));
+            cut.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { a.revokeSheet(in); }
+            });
+            box.addView(cut, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(48)));
+        }
+
+        /* tapping the card shows the whole name and everything stored about the invite */
+        box.setClickable(true);
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { details(in); }
+        });
+        return box;
+    }
+
+    /** The full record for one invite: nothing about it is hidden behind a truncated line. */
+    private void details(final Invite in) {
+        LinearLayout sheet = new LinearLayout(c);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, c));
+        sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
+
+        TextView who = text(c, in.guest == null || in.guest.isEmpty() ? "ضيف" : in.guest, 18, TXT, true);
+        who.setTextIsSelectable(true);
+        add(sheet, who, MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout card1 = card();
+        card1.addView(kv("الحالة", statusOf(in), statusColor(in)), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        card1.addView(kv("النوع", in.isMember() ? "عضو البيت" : "ضيف", TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        card1.addView(kv("الوقت", in.noExpiry ? "بلا حد" : (in.expired() ? "خلص" : "فاضل " + leftText(in.secondsLeft())), TXT),
+                new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        card1.addView(kv("الكوتة", in.noQuota ? "بلا حد" : quotaText(in.quotaBytes), TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        card1.addView(kv("أقصى سرعة", in.noSpeed ? "بلا حد" : in.speedMbps + " Mbps", TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        card1.addView(kv("الأجهزة", String.valueOf(in.devices), TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        if (in.code != null && !in.code.isEmpty()) {
+            card1.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+            card1.addView(kv("الكود السريع", in.code, TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+        add(sheet, card1, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        TextView close = a.bigButton("تمام");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { a.overlay().setVisibility(View.GONE); }
+        });
+        add(sheet, close, MATCH_PARENT, dpx(48), dpx(16));
+
+        a.overlay().removeAllViews();
+        a.overlay().setVisibility(View.VISIBLE);
+        View dim = new View(c);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { a.overlay().setVisibility(View.GONE); }
+        });
+        a.overlay().addView(dim, new android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        ScrollView sc = new ScrollView(c);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        a.placeSheet(sc, 0, 40);
+    }
+
+    /** Nothing is revoked without this: the guest keeps the Wi-Fi password after the invite ends. */
+    private void confirmRevoke(final Invite in) {
+        LinearLayout sheet = new LinearLayout(c);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, c));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(c, "تلغي إذن " + in.guest + "؟", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = muted("باسورد الواي فاي هيفضل معاه بعد الإلغاء، عشان كده بعد الإلغاء بنسألك تحظر جهازه من الراوتر. "
+                + "الإذونات التانية مش هتتأثر.", 13);
+        sub.setPadding(0, dpx(8), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView yes = text(c, "أيوه، الغيه", 15, RED, true);
+        yes.setGravity(Gravity.CENTER);
+        yes.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, c));
+        yes.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                a.overlay().setVisibility(View.GONE);
+                a.revokeInvite(in);
+            }
+        });
+        add(sheet, yes, MATCH_PARENT, dpx(48), dpx(18));
+
+        TextView no = text(c, "لأ، سيبه", 13, MUTED, true);
+        no.setGravity(Gravity.CENTER);
+        no.setPadding(0, dpx(14), 0, 0);
+        no.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { a.overlay().setVisibility(View.GONE); }
+        });
+        add(sheet, no, MATCH_PARENT, dpx(44));
+
+        a.overlay().removeAllViews();
+        a.overlay().setVisibility(View.VISIBLE);
+        View dim = new View(c);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { a.overlay().setVisibility(View.GONE); }
+        });
+        a.overlay().addView(dim, new android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        a.placeSheetWrap(sheet, 12, 120);
+    }
+
+    /* ------------------------------------------------------------------ one invite's code */
+
+    private void qrScreen(LinearLayout col, final Invite in) {
+        TextView back = text(c, "‹ كل الأذونات", 13, ACCENT, true);
+        back.setPadding(0, dpx(4), 0, dpx(8));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                a.viewInviteId = "";
+                a.showGuest();
+            }
+        });
+        add(col, back, WRAP_CONTENT, WRAP_CONTENT);
+
+        if (in.stale) {
+            LinearLayout box = card();
+            box.addView(text(c, "الإذن ده من نسخة قديمة من التطبيق", 15, TXT, true),
+                    new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView m = muted("الكود اللي اتخزن معاه مش بيتقرأ في النسخة دي، فمش ممكن يتعرض ولا يتلغى من هنا. "
+                    + "اعمل إذن جديد للضيف ده، وشيل القديم من القائمة.", 13);
+            m.setPadding(0, dpx(8), 0, 0);
+            box.addView(m, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            add(col, box, MATCH_PARENT, WRAP_CONTENT, dpx(12));
             return;
+        }
+        qrCard(col, in);
+        if (!in.noExpiry) {
+            /* the card's countdown has to move, and the actions have to stop when the time is up */
+            col.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!in.id.equals(a.viewInviteId)) return;
+                    a.showGuest();
+                }
+            }, 30000);
+        }
+    }
+
+    /* ------------------------------------------------------------------ the new-invite form */
+
+    private void form(LinearLayout col) {
+        if (!a.usage.invites.isEmpty()) {
+            TextView back = text(c, "‹ كل الأذونات", 13, ACCENT, true);
+            back.setPadding(0, dpx(4), 0, dpx(8));
+            back.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    a.guestForm = false;
+                    a.showGuest();
+                }
+            });
+            add(col, back, WRAP_CONTENT, WRAP_CONTENT);
         }
 
         TextView intro = muted("الضيف يمسح الكود بكاميرا الموبايل، يقوم التطبيق يفتح ويوصله بالواي فاي ويعرف فاضل له قد إيه.", 13);
@@ -922,6 +1255,7 @@ class Screens {
             if (i > 0) lp.setMargins(dpx(8), 0, 0, 0);
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    if (key.equals(a.inviteRole)) return;
                     a.inviteRole = key;
                     a.showGuest();
                 }
@@ -933,6 +1267,12 @@ class Screens {
         add(col, a.label(member ? "اسم العضو" : "اسم الضيف"), MATCH_PARENT, WRAP_CONTENT, dpx(20));
         final android.widget.EditText nameF = a.field(a.guestName, false);
         nameF.setHint("مثال: محمد");
+        /* the name survives every chip and every switch of role: it is written back as it is typed */
+        nameF.addTextChangedListener(new android.text.TextWatcher() {
+            public void afterTextChanged(android.text.Editable e) { a.guestName = e.toString(); }
+            public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
+            public void onTextChanged(CharSequence s2, int x, int y, int z) { }
+        });
         add(col, nameF, MATCH_PARENT, dpx(52), dpx(8));
 
         if (member) {
@@ -998,6 +1338,8 @@ class Screens {
                 if (!in.error.isEmpty()) { a.toast(in.error); return; }
                 a.usage.invites.add(in);
                 a.usage.save(c);
+                a.guestForm = false;
+                a.viewInviteId = in.id;
                 a.showGuest();
             }
         });
@@ -1011,19 +1353,26 @@ class Screens {
         refreshChips();
     }
 
+    /* ------------------------------------------------------------------ the dimension chips */
+
+    /**
+     * A strip of choices for one dimension. «بلا حد» leads it; tapping a number also says «there is a
+     * limit here». A tap rewrites the field and the chips in place, so a half-typed name stays, the
+     * keyboard stays up and the page does not jump back to the top.
+     */
     private LinearLayout chips(String[] labels, long[] values, long[] state, final int which) {
         final boolean unlimitedChoice = which == 0 || which == 1 || which == 2;
         LinearLayout strip = a.hrow();
         final List<TextView> views = new ArrayList<TextView>();
         final TextView noLimit;
         if (unlimitedChoice) {
-            /* «بلا حد» is the first choice in the same row, not a control on the label */
             noLimit = text(c, "بلا حد", 13, MUTED, true);
             noLimit.setGravity(Gravity.CENTER);
             noLimit.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
             noLimit.setPadding(dpx(10), 0, dpx(10), 0);
             noLimit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
+                    /* this one changes the shape of the row (field or note), so it re-renders */
                     setUnlimited(which, !unlimitedFlag(which));
                     a.showGuest();
                 }
@@ -1037,8 +1386,6 @@ class Screens {
             TextView ch = text(c, labels[i], 13, MUTED, true);
             ch.setGravity(Gravity.CENTER);
             ch.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
-            /* «بلا حد» hugs its own width; the numbers share what is left, so every row of
-               choices is flush on both sides and none of the labels can be clipped */
             ch.setPadding(dpx(6), 0, dpx(6), 0);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dpx(40));
             p.weight = 1;
@@ -1050,15 +1397,17 @@ class Screens {
                     else if (which == 1) { a.guestNoQuota = false; a.guestQuota = v; }
                     else if (which == 2) { a.guestNoSpeed = false; a.guestSpeed = v; }
                     else a.guestDevices = (int) v;
-                    a.showGuest();
+                    android.widget.EditText f = fieldViews.get(which);
+                    if (f != null) {
+                        f.setText(which == 1 ? numText(v) : String.valueOf(v));
+                        f.setSelection(f.getText().length());
+                    }
+                    refreshChips();
                 }
             });
             views.add(ch);
             strip.addView(ch, p);
         }
-        /* a chip is lit only while the value really equals it, so a typed number never leaves
-           an unrelated chip looking selected; while «بلا حد» is on the numbers stay in place
-           but read as inert, and one tap switches back */
         chipRefresh.add(new Runnable() {
             @Override public void run() {
                 long now = current(which);
@@ -1090,20 +1439,24 @@ class Screens {
         for (Runnable r : chipRefresh) r.run();
     }
 
+    /* ------------------------------------------------------------------ the owner's QR card */
+
     private void qrCard(LinearLayout col, final Invite in) {
         LinearLayout cardBox = card();
         cardBox.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView who = text(c, in.guest, 18, TXT, true);
+        TextView who = text(c, in.guest == null || in.guest.isEmpty() ? "ضيف" : in.guest, 18, TXT, true);
         who.setGravity(Gravity.CENTER);
+        who.setMaxLines(3);
         cardBox.addView(who, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        TextView sub = muted("امسح الكود بكاميرا الضيف", 11);
+        TextView sub = muted(in.isMember() ? "امسح الكود بكاميرا العضو" : "امسح الكود بكاميرا الضيف", 11);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, dpx(4), 0, dpx(12));
         cardBox.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         /* pixel-exact: the bitmap is sized to whole modules and shown at its own size, so the
            modules never get resampled into grey edges that stop a camera reading them */
-        Bitmap qb = qrBitmap(in.token, dpx(250));
+        if (!in.token.startsWith(Invite.PREFIX)) in.token = Invite.PREFIX + in.longCode(a);
+        Bitmap qb = qrBitmap(in.token, dpx(260));
         ImageView qr = new ImageView(c);
         qr.setImageBitmap(qb);
         qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -1119,6 +1472,8 @@ class Screens {
             codeBox.setGravity(Gravity.CENTER);
             codeBox.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             codeBox.setTextDirection(View.TEXT_DIRECTION_LTR);
+            codeBox.setMaxLines(4);
+            codeBox.setEllipsize(android.text.TextUtils.TruncateAt.END);
             codeBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 12, 1, c));
             codeBox.setPadding(dpx(12), dpx(10), dpx(12), dpx(10));
             LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
@@ -1159,22 +1514,29 @@ class Screens {
             LinearLayout.LayoutParams calp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             calp.setMargins(0, dpx(10), 0, 0);
             cardBox.addView(codeActs, calp);
-
-            if (in.code != null && !in.code.isEmpty()) {
-                TextView quick = muted("كود سريع على الموبايل ده بس: " + in.code, 11);
-                quick.setGravity(Gravity.CENTER);
-                quick.setPadding(0, dpx(10), 0, 0);
-                cardBox.addView(quick, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-            }
         }
 
+        if (in.code != null && !in.code.isEmpty()) {
+            TextView quick = muted("كود سريع على الموبايل ده بس: " + in.code, 11);
+            quick.setGravity(Gravity.CENTER);
+            quick.setPadding(0, dpx(10), 0, 0);
+            cardBox.addView(quick, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        }
+
+        /* the state, said plainly: «بلا حد» and «دائم» are not a countdown and not a zero */
         LinearLayout ttl = a.hrow();
         ttl.setGravity(Gravity.CENTER);
-        ttl.setPadding(0, dpx(10), 0, 0);
-        ttl.addView(chip("فاضل " + leftText(in.secondsLeft()), GREEN), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        ttl.setPadding(0, dpx(12), 0, 0);
+        String timeText;
+        int timeColor;
+        if (in.isMember()) { timeText = "دائم"; timeColor = GREEN; }
+        else if (in.noExpiry) { timeText = "بلا حد للوقت"; timeColor = GREEN; }
+        else if (in.expired()) { timeText = "خلص الوقت"; timeColor = RED; }
+        else { timeText = "فاضل " + leftText(in.secondsLeft()); timeColor = GREEN; }
+        ttl.addView(chip(timeText, timeColor), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         chp.setMargins(dpx(8), 0, 0, 0);
-        ttl.addView(chip(in.quotaBytes > 0 ? quotaText(in.quotaBytes) : "بدون كوتة", ACCENT), chp);
+        ttl.addView(chip(in.noQuota ? "بلا كوتة" : quotaText(in.quotaBytes), ACCENT), chp);
         cardBox.addView(ttl, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, cardBox, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
@@ -1183,12 +1545,12 @@ class Screens {
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("الباسورد", in.psk, TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("أقصى سرعة", in.speedMbps > 0 ? in.speedMbps + " Mbps" : "مفيش", MUTED),
+        info.addView(kv("أقصى سرعة", in.noSpeed ? "بلا حد" : in.speedMbps + " Mbps", MUTED),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("الأجهزة", String.valueOf(in.devices), MUTED), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
-        info.addView(kv("التوقيع", in.signed ? "موقّع من النسخة دي" : "مش متحقق", in.signed ? GREEN : MUTED),
+        info.addView(kv("التوقيع", in.signed ? "مطابق لباسورد الشبكة" : "مش متحقق", in.signed ? GREEN : RED),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
@@ -1196,25 +1558,13 @@ class Screens {
         revoke.setGravity(Gravity.CENTER);
         revoke.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, c));
         revoke.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { a.revokeInvite(in); }
+            @Override public void onClick(View v) { confirmRevoke(in); }
         });
         add(col, revoke, MATCH_PARENT, dpx(48), dpx(16));
 
-        TextView note = muted("الباسورد هيفضل مع الضيف بعد الإذن، عشان كده الإلغاء بيحظر جهازه من الراوتر.", 11);
+        TextView note = muted("الباسورد هيفضل مع الضيف بعد الإذن، عشان كده الإلغاء بيسألك تحظر جهازه من الراوتر.", 11);
         note.setPadding(0, dpx(10), 0, 0);
         add(col, note, MATCH_PARENT, WRAP_CONTENT);
-
-        TextView another = text(c, "إذن لضيف تاني", 13, ACCENT, true);
-        another.setGravity(Gravity.CENTER);
-        another.setPadding(0, dpx(16), 0, 0);
-        another.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                in.revoked = true;
-                a.usage.save(c);
-                a.showGuest();
-            }
-        });
-        add(col, another, MATCH_PARENT, dpx(44));
     }
 
     /* ------------------------------------------------------------------ 5. alerts */
@@ -1268,9 +1618,17 @@ class Screens {
 
     /* ------------------------------------------------------------------ guest side */
 
+    /**
+     * What a guest sees. Two things this screen has to be honest about: what the code proves (it
+     * carries a tag over the network's own password, so an edit by anyone who does not know that
+     * password shows up) and what it cannot prove (who wrote it: without a server there is no
+     * authority to compare against). So it names the network before the password is used, and it
+     * stops offering the network the moment the invite's time is up, even while the screen is open.
+     */
     void inviteView(final Invite in) {
         LinearLayout col = a.body(true);
         add(col, a.header(in.isMember() ? "عضو البيت" : "إذن ضيف", null), MATCH_PARENT, WRAP_CONTENT);
+
         LinearLayout cardBox = card();
         cardBox.addView(text(c, "أهلًا " + in.guest, 18, TXT, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         TextView sub = muted((in.isMember() ? "عضو في " : "الإذن من ") + (in.ssid.isEmpty() ? "البيت" : in.ssid), 13);
@@ -1278,12 +1636,28 @@ class Screens {
         cardBox.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, cardBox, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
+        /* what the tag proves, and what it does not */
+        LinearLayout trust = card();
+        trust.addView(text(c, in.signed ? "الكود سليم ومطابق للشبكة" : "الكود مش متحقق — متستعملوش",
+                15, in.signed ? GREEN : RED, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView t1 = text(c, in.signed
+                ? "التوقيع جوه الكود مطابق لباسورد الشبكة اللي جواه، يعني محدش غيّر فيه حاجة من غير ما يعرف باسورد الشبكة."
+                : "التوقيع مش مطابق، يعني الكود اتغيّر بعد ما اتكتب. متستعملش الباسورد اللي جواه.", 13, TXT, false);
+        t1.setPadding(0, dpx(6), 0, 0);
+        trust.addView(t1, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        TextView t2 = muted("اللي مش بنقدر نتأكد منه: مين اللي كتبه. مفيش سيرفر يشهد بكده، فأي حد بيعرف باسورد الشبكة يقدر يعمل كود. "
+                + "عشان كده التطبيق بيقولك اسم الشبكة اللي هتوصلها قبل ما يستعمل الباسورد.", 11);
+        t2.setPadding(0, dpx(8), 0, 0);
+        trust.addView(t2, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        add(col, trust, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
         LinearLayout info = card();
         if (in.noExpiry) {
             info.addView(kv("المدة", in.isMember() ? "دائم" : "بلا حد — لحد ما يتلغى", GREEN),
                     new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         } else {
-            info.addView(kv("فاضل من الوقت", leftText(in.secondsLeft()), in.expired() ? RED : GREEN),
+            info.addView(kv("فاضل من الوقت", in.expired() ? "خلص" : leftText(in.secondsLeft()),
+                    in.expired() ? RED : GREEN),
                     new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         }
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
@@ -1292,6 +1666,8 @@ class Screens {
         info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
         info.addView(kv("أقصى سرعة", in.noSpeed ? "بلا حد" : in.speedMbps + " Mbps", TXT),
                 new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        info.addView(a.divider(), new LinearLayout.LayoutParams(MATCH_PARENT, 1));
+        info.addView(kv("الشبكة", in.ssid, TXT), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         add(col, info, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         if (in.isMember()) {
@@ -1307,13 +1683,23 @@ class Screens {
         }
 
         if (in.expired()) {
-            TextView done = text(c, "الإذن خلص", 15, RED, true);
-            done.setGravity(Gravity.CENTER);
-            add(col, done, MATCH_PARENT, WRAP_CONTENT, dpx(20));
+            LinearLayout done = card();
+            done.addView(text(c, "الإذن خلص", 15, RED, true), new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView m = muted("الوقت خلص، فالتطبيق مش هيعرض الوصول للشبكة. لو محتاج تدخل تاني، اطلب إذن جديد من صاحب البيت.", 13);
+            m.setPadding(0, dpx(6), 0, 0);
+            done.addView(m, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            add(col, done, MATCH_PARENT, WRAP_CONTENT, dpx(16));
             return;
         }
 
-        TextView join = a.bigButton("اتصل بالواي فاي");
+        if (!in.signed) {
+            TextView bad = text(c, "مش هعرض الباسورد لكود مش متحقق", 15, RED, true);
+            bad.setGravity(Gravity.CENTER);
+            add(col, bad, MATCH_PARENT, WRAP_CONTENT, dpx(20));
+            return;
+        }
+
+        TextView join = a.bigButton("اتصل بالشبكة · " + in.ssid);
         join.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { a.joinWifi(in.ssid, in.psk); }
         });
@@ -1330,10 +1716,14 @@ class Screens {
         });
         add(col, copy, MATCH_PARENT, dpx(44));
 
-        TextView note = muted(in.signed
-                ? "الإذن موقّع من النسخة اللي عملته."
-                : "التوقيع مش متحقق على الموبايل ده، لأن المفتاح عند صاحب البيت.", 11);
-        note.setPadding(0, dpx(12), 0, 0);
-        add(col, note, MATCH_PARENT, WRAP_CONTENT);
+        /* while this screen is open the countdown keeps moving, and at zero the access goes away */
+        if (!in.noExpiry) {
+            col.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (a.isFinishing()) return;
+                    a.showInvite(in);
+                }
+            }, 15000);
+        }
     }
 }

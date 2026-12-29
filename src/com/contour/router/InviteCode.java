@@ -12,20 +12,36 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * The invite as one self-contained code: everything a guest's phone needs (Wi-Fi name and password,
- * expiry, quota, speed cap, device count, the guest's name) plus a truncated HMAC, written in
- * Crockford base32 so it survives being read, copied, pasted and shouted across a room.
+ * expiry, quota, speed cap, device count, the guest's name and role) plus a tag that proves the code
+ * was not altered. Crockford base32, four characters per group, so it survives being read, copied,
+ * pasted and shouted across a room.
  *
- * Grouped four characters per group with dashes, like a gift card. Decoding ignores case, dashes,
- * spaces and newlines, and treats O as 0 and I/L as 1, so a paste from WhatsApp always parses.
+ * v3 changed two things from v2, both from the security review:
+ *
+ * 1. The tag is an HMAC keyed from the network secret the code itself carries (SSID + Wi-Fi
+ *    password), not from a secret that lives on the owner's phone. A guest's phone holds no
+ *    install secret, so under v2 it could only print «مش متحقق»; now it recomputes the same HMAC
+ *    and refuses a code whose tag does not match. What that proves is stated on the guest screen:
+ *    the code was made by someone who knew this network's password and it has not been edited
+ *    since. It cannot prove who that was: without a server or a key exchanged out of band there is
+ *    no authority to compare against, and a code that names a different network is signed with
+ *    that other network's password. The guest screen therefore names the network before the
+ *    password is used.
+ * 2. The invite id is 8 random bytes (64 bits) instead of a 32-bit hash of the old id string, so
+ *    two invites cannot quietly share an id.
+ *
+ * The tag is checked before any field is handed back: a code that fails it comes back as an error
+ * with no usable fields, never as a half-filled invite.
  */
 public class InviteCode {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; /* Crockford: no I, L, O, U */
-    /* v2 adds a flags byte for «بلا حد». A v1 build refuses a v2 code outright (it checks the
-       version), which is the honest failure: it cannot show unlimited as expired or as zero. */
-    private static final byte VERSION = 2;
+    /* v2 codes carried an install-secret tag a guest could not check; a v3 build refuses them
+       outright rather than showing a code whose tag means nothing. */
+    private static final byte VERSION = 3;
     private static final int MAC_BYTES = 8;
+    private static final String KEY_LABEL = "waslatbayti-invite-v3";
 
     /* ------------------------------------------------------------------ encode */
 
@@ -33,9 +49,8 @@ public class InviteCode {
         try {
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             body.write(VERSION);
-            body.write((in.noExpiry ? 1 : 0) | (in.noQuota ? 2 : 0) | (in.noSpeed ? 4 : 0)
-                    | (in.isMember() ? 8 : 0));
-            body.write(idBytes(in.id));
+            body.write(flags(in));
+            writeId(body, in.id);
             writeInt(body, in.expiresAt);
             writeInt(body, Math.max(0, in.quotaBytes / 1048576L)); /* MB keeps 500 GB in 4 bytes */
             body.write(Math.max(0, Math.min(255, in.speedMbps)));
@@ -44,7 +59,7 @@ public class InviteCode {
             writeStr(body, in.ssid, 32);
             writeStr(body, in.psk, 63);
             byte[] payload = body.toByteArray();
-            byte[] mac = mac(c, payload);
+            byte[] mac = mac(in.ssid, in.psk, payload);
             ByteArrayOutputStream all = new ByteArrayOutputStream();
             all.write(payload);
             all.write(mac, 0, MAC_BYTES);
@@ -54,15 +69,48 @@ public class InviteCode {
         }
     }
 
-    private static byte[] idBytes(String id) {
-        byte[] out = new byte[4];
+    private static int flags(Invite in) {
+        return (in.noExpiry ? 1 : 0) | (in.noQuota ? 2 : 0) | (in.noSpeed ? 4 : 0)
+                | (in.isMember() ? 8 : 0);
+    }
+
+    /** 8 random bytes: a 64-bit id, so two invites cannot share one by accident. */
+    public static String newId() {
+        byte[] b = new byte[8];
+        new SecureRandom().nextBytes(b);
+        return "INV-" + hex(b);
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) {
+            sb.append(Character.forDigit((x >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(x & 0xF, 16));
+        }
+        return sb.toString().toUpperCase();
+    }
+
+    private static void writeId(ByteArrayOutputStream o, String id) {
+        byte[] out = new byte[8];
         String s = id == null ? "" : id;
-        int h = s.hashCode();
-        out[0] = (byte) (h >>> 24);
-        out[1] = (byte) (h >>> 16);
-        out[2] = (byte) (h >>> 8);
-        out[3] = (byte) h;
-        return out;
+        if (s.startsWith("INV-")) s = s.substring(4);
+        if (s.length() == 16) {
+            boolean ok = true;
+            for (int i = 0; i < 16; i++) {
+                int v = Character.digit(s.charAt(i), 16);
+                if (v < 0) { ok = false; break; }
+                if (i % 2 == 0) out[i / 2] = (byte) (v << 4);
+                else out[i / 2] |= (byte) v;
+            }
+            if (ok) { o.write(out, 0, 8); return; }
+        }
+        /* an id from an older build: keep it stable, just not as a 32-bit hash */
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(UTF8));
+            o.write(d, 0, 8);
+        } catch (Throwable t) {
+            o.write(out, 0, 8);
+        }
     }
 
     private static void writeInt(ByteArrayOutputStream o, long v) {
@@ -79,11 +127,20 @@ public class InviteCode {
         o.write(b, 0, n);
     }
 
-    private static byte[] mac(Context c, byte[] payload) throws Exception {
-        String secret = c.getSharedPreferences("contour", Context.MODE_PRIVATE).getString("invite_secret", "");
-        if (secret == null) secret = "";
+    /** The HMAC key is the network secret the code carries: the guest can derive it, an outsider cannot. */
+    private static byte[] key(String ssid, String psk) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        md.update(KEY_LABEL.getBytes(UTF8));
+        md.update((byte) 0);
+        md.update((ssid == null ? "" : ssid).getBytes(UTF8));
+        md.update((byte) 0);
+        md.update((psk == null ? "" : psk).getBytes(UTF8));
+        return md.digest();
+    }
+
+    private static byte[] mac(String ssid, String psk, byte[] payload) throws Exception {
         Mac m = Mac.getInstance("HmacSHA256");
-        m.init(new SecretKeySpec(secret.getBytes(UTF8), "HmacSHA256"));
+        m.init(new SecretKeySpec(key(ssid, psk), "HmacSHA256"));
         return m.doFinal(payload);
     }
 
@@ -114,6 +171,12 @@ public class InviteCode {
 
     /* ------------------------------------------------------------------ decode */
 
+    /** What came out of a code: either an invite, or the reason it was refused. */
+    public static class Read {
+        public Invite invite;
+        public String error = "";
+    }
+
     /** True when the text looks like one of these codes rather than a link. */
     public static boolean looksLikeCode(String s) {
         String n = normalize(s);
@@ -136,19 +199,97 @@ public class InviteCode {
         return sb.toString();
     }
 
-    /** Reads a code back. Returns null when it is not one, or is damaged. */
-    public static Invite decode(Context c, String text) {
-        String raw = normalize(text);
-        if (raw.isEmpty()) return null;
-        byte[] all = fromBase32(raw);
-        if (all == null || all.length < 24) return null;
-        try {
-            byte[] payload = new byte[all.length - MAC_BYTES];
-            byte[] mac = new byte[MAC_BYTES];
-            System.arraycopy(all, 0, payload, 0, payload.length);
-            System.arraycopy(all, payload.length, mac, 0, MAC_BYTES);
-            if (payload[0] != VERSION) return null;
+    /**
+     * Finds the code inside whatever the guest actually pasted: a WhatsApp message around it, the
+     * deep link, or the code on its own. Returns the longest run that could be a code, or the text
+     * unchanged when nothing better is found.
+     */
+    public static String extract(String text) {
+        if (text == null) return "";
+        String t = text.trim();
+        String link = Invite.SCHEME + "://invite/";
+        int p = t.indexOf(link);
+        if (p >= 0) {
+            int e = p;
+            while (e < t.length() && codeChar(t.charAt(e))) e++;
+            return t.substring(p, e);
+        }
+        int bestStart = -1, bestLen = 0, start = -1;
+        for (int i = 0; i <= t.length(); i++) {
+            boolean ok = i < t.length() && codeChar(t.charAt(i));
+            if (ok && start < 0) start = i;
+            if (!ok && start >= 0) {
+                if (i - start > bestLen) { bestLen = i - start; bestStart = start; }
+                start = -1;
+            }
+        }
+        if (bestStart >= 0 && bestLen >= 40) return t.substring(bestStart, bestStart + bestLen);
+        return t;
+    }
 
+    /* ASCII only on purpose: an Arabic word next to the code must break the run, not join it. */
+    private static boolean codeChar(char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+                || ch == '-' || ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t';
+    }
+
+    /**
+     * Reads a code. The tag is checked before anything is returned: a code that fails it comes back
+     * with an error and no invite, so no field of an unverified code is ever used.
+     */
+    public static Read read(Context c, String text) {
+        Read out = new Read();
+        if (text == null || text.trim().isEmpty()) {
+            out.error = "مفيش كود";
+            return out;
+        }
+        String tagError = "";
+        for (String candidate : candidates(text)) {
+            String raw = normalize(candidate);
+            if (raw.isEmpty() || raw.length() < 40) continue;
+            Read one = decodeOne(c, raw);
+            if (one.invite != null) return one;
+            if (tagError.isEmpty() && !one.error.isEmpty()) tagError = one.error;
+        }
+        out.error = tagError.isEmpty() ? "الكود مش مقروء — اتأكد إنك نسخته كله، من غير ما تنقص حرف" : tagError;
+        return out;
+    }
+
+    private static String[] candidates(String text) {
+        String t = text.trim();
+        String run = extract(t);
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(t);
+        if (!run.equals(t)) out.add(run);
+        for (String token : t.split("[^A-Za-z0-9\\-]+")) {
+            if (token.length() >= 40 && !out.contains(token)) out.add(token);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** Kept for callers that only want the invite. */
+    public static Invite decode(Context c, String text) {
+        return read(c, text).invite;
+    }
+
+    private static Read decodeOne(Context c, String raw) {
+        Read out = new Read();
+        byte[] all = fromBase32(raw);
+        if (all == null || all.length < 30) {
+            out.error = "الكود ناقص";
+            return out;
+        }
+        byte[] payload = new byte[all.length - MAC_BYTES];
+        byte[] mac = new byte[MAC_BYTES];
+        System.arraycopy(all, 0, payload, 0, payload.length);
+        System.arraycopy(all, payload.length, mac, 0, MAC_BYTES);
+        if (payload[0] != VERSION) {
+            out.error = payload[0] == 2
+                    ? "الكود ده من نسخة قديمة من التطبيق — اعمل إذن جديد من الموبايل اللي عمل الإذن"
+                    : "نسخة الكود مش معروفة";
+            return out;
+        }
+        try {
             Invite in = new Invite();
             int p = 1;
             int flags = payload[p++] & 0xFF;
@@ -156,10 +297,10 @@ public class InviteCode {
             in.noQuota = (flags & 2) != 0;
             in.noSpeed = (flags & 4) != 0;
             in.role = (flags & 8) != 0 ? "member" : "guest";
-            int idh = ((payload[p] & 0xFF) << 24) | ((payload[p + 1] & 0xFF) << 16)
-                    | ((payload[p + 2] & 0xFF) << 8) | (payload[p + 3] & 0xFF);
-            p += 4;
-            in.id = "INV-" + Integer.toHexString(idh).toUpperCase();
+            byte[] id = new byte[8];
+            System.arraycopy(payload, p, id, 0, 8);
+            p += 8;
+            in.id = "INV-" + hex(id);
             in.expiresAt = readInt(payload, p); p += 4;
             in.quotaBytes = readInt(payload, p) * 1048576L; p += 4;
             in.speedMbps = payload[p++] & 0xFF;
@@ -167,18 +308,30 @@ public class InviteCode {
             String name = readStr(payload, p); p += 1 + (payload[p] & 0xFF);
             String ssid = readStr(payload, p); p += 1 + (payload[p] & 0xFF);
             String psk = readStr(payload, p);
+
+            /* the tag is checked before a single field is handed to the caller */
+            byte[] want = java.util.Arrays.copyOf(mac(ssid, psk, payload), MAC_BYTES);
+            boolean same = MessageDigest.isEqual(want, mac);
+            if (!same) {
+                out.error = "التوقيع مش مطابق — الكود اتغير بعد ما اتكتب، أو مش كامل";
+                return out;
+            }
+
             in.guest = name;
             in.ssid = ssid;
             in.psk = psk;
-
-            byte[] want = mac(c, payload);
-            boolean same = true;
-            for (int i = 0; i < MAC_BYTES; i++) if (want[i] != mac[i]) same = false;
-            in.signed = same;
-            in.token = "";
-            return in;
+            in.signed = true;
+            in.token = Invite.PREFIX + group(raw);
+            String bad = in.validate();
+            if (!bad.isEmpty()) {
+                out.error = bad;
+                return out;
+            }
+            out.invite = in;
+            return out;
         } catch (Throwable t) {
-            return null;
+            out.error = "الإذن مش مقروء";
+            return out;
         }
     }
 

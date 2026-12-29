@@ -104,6 +104,12 @@ public class MainActivity extends Activity {
     int guestDevices = 1;
     String inviteRole = "guest";
     boolean guestNoExpiry = false, guestNoQuota = false, guestNoSpeed = false;
+    /* which of the three invite screens is up: the list, one invite's code, or the new-invite form */
+    boolean guestForm = false;
+    String viewInviteId = "";
+    ScrollView pageScroll;
+    private LinearLayout devicesCol;
+    private TextView devCountLabel, devUpdatedLabel;
     private TextView matrixView;
     private String lastDiag = "";
 
@@ -119,6 +125,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         prefs = getSharedPreferences("contour", MODE_PRIVATE);
+        Pins.init(this);
         devMode = prefs.getBoolean("dev", false);
         usage = UsageStore.load(this);
         usageAccess = hasUsageAccess();
@@ -215,7 +222,9 @@ public class MainActivity extends Activity {
             sv.setFillViewport(false);
             sv.addView(body, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             content.addView(sv, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+            pageScroll = sv;
         } else {
+            pageScroll = null;
             content.addView(body, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
         }
         return body;
@@ -578,6 +587,11 @@ public class MainActivity extends Activity {
                                     connected = true;
                                     setNavVisible(true);
                                     goTab(0);
+                                } else if (router.isPinChanged()) {
+                                    status.setText("شهادة الراوتر اتغيرت — اقرا الرسالة فوق");
+                                    status.setTextColor(RED);
+                                    status.setVisibility(View.VISIBLE);
+                                    pinTrustSheet(ip);
                                 } else {
                                     final String msg = err == null || err.isEmpty() ? "مش قادر أدخل" : err;
                                     status.setText(msg);
@@ -1135,11 +1149,12 @@ public class MainActivity extends Activity {
         final LinearLayout col = body(true);
         add(col, header("الأجهزة", activeCount() + " أجهزة"), MATCH_PARENT, WRAP_CONTENT);
 
+        /* one search field with a clear button inside it, so an empty result is never a dead end */
         LinearLayout search = hrow();
         search.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
-        search.setPadding(dpx(14), 0, dpx(14), 0);
+        search.setPadding(dpx(6), 0, dpx(14), 0);
         final EditText sf = new EditText(this);
-        sf.setHint("بحث");
+        sf.setHint("بحث بالاسم أو العنوان");
         sf.setText(filter);
         sf.setTextSize(14);
         sf.setTextColor(TXT);
@@ -1147,16 +1162,56 @@ public class MainActivity extends Activity {
         sf.setBackground(null);
         sf.setSingleLine(true);
         sf.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView clear = text(this, "✕", 15, MUTED, true);
+        clear.setGravity(Gravity.CENTER);
+        clear.setVisibility(filter.isEmpty() ? View.GONE : View.VISIBLE);
+        clear.setMinWidth(dpx(48));
+        clear.setMinHeight(dpx(48));
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                filter = "";
+                sf.setText("");
+                fillDevices(col);
+            }
+        });
         sf.addTextChangedListener(new TextWatcher() {
-            public void afterTextChanged(Editable s) { filter = s.toString(); fillDevices(col); }
+            public void afterTextChanged(Editable s) {
+                filter = s.toString();
+                clear.setVisibility(filter.isEmpty() ? View.GONE : View.VISIBLE);
+                fillDevices(col);
+            }
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
         });
         LinearLayout.LayoutParams sfp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         sfp.weight = 1;
         search.addView(sf, sfp);
+        search.addView(clear, new LinearLayout.LayoutParams(dpx(48), dpx(48)));
         search.addView(new Icon(this, Icon.SEARCH, MUTED, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
         add(col, search, MATCH_PARENT, dpx(46), dpx(12));
+
+        /* what the search is showing, and when the list was last read from the router */
+        LinearLayout refreshRow = hrow();
+        refreshRow.setPadding(0, dpx(4), 0, 0);
+        devCountLabel = text(this, "", 11, MUTED, false);
+        LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        dclp.weight = 1;
+        refreshRow.addView(devCountLabel, dclp);
+        devUpdatedLabel = text(this, "آخر تحديث: لسه", 11, MUTED, false);
+        LinearLayout.LayoutParams dul = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        dul.setMargins(0, 0, dpx(8), 0);
+        refreshRow.addView(devUpdatedLabel, dul);
+        TextView refresh = text(this, "تحديث", 13, ACCENT, true);
+        refresh.setGravity(Gravity.CENTER);
+        refresh.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 10, 1, this));
+        refresh.setPadding(dpx(12), dpx(4), dpx(12), dpx(4));
+        refresh.setMinHeight(dpx(48));
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { refreshHostsNow(); }
+        });
+        refreshRow.addView(refresh, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+        add(col, refreshRow, MATCH_PARENT, WRAP_CONTENT);
+
         TextView hint = text(this, "اضغط على اسم أي جهاز لتغييره", 11, MUTED, false);
         hint.setGravity(Gravity.RIGHT);
         add(col, hint, MATCH_PARENT, WRAP_CONTENT, dpx(4));
@@ -1228,7 +1283,10 @@ public class MainActivity extends Activity {
                             loadHosts();
                             loadLimits();
                             ui.post(new Runnable() {
-                                @Override public void run() { if (connected && tab == 2) fillDevices(col); }
+                                @Override public void run() {
+                                    markRefreshed();
+                                    if (connected && tab == 2) fillDevices(col);
+                                }
                             });
                         } catch (Throwable t) { sessionLostFromBg(); }
                     }
@@ -1239,25 +1297,81 @@ public class MainActivity extends Activity {
         ui.postDelayed(devicesLoop, 8000);
     }
 
+    /** Reads the device list on demand, and says when it was read: the 8s poll is not visible. */
+    void refreshHostsNow() {
+        if (!connected) { toast("محتاج تدخل على الراوتر الأول"); return; }
+        toast("بجدد قائمة الأجهزة");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    loadHosts();
+                    loadLimits();
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            markRefreshed();
+                            if (devicesCol != null && connected && tab == 2) fillDevices(devicesCol);
+                        }
+                    });
+                } catch (Throwable t) { sessionLostFromBg(); }
+            }
+        }).start();
+    }
+
+    private void markRefreshed() {
+        if (devUpdatedLabel == null) return;
+        String t = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
+        devUpdatedLabel.setText("آخر تحديث: " + t);
+    }
+
     private void fillDevices(LinearLayout col) {
+        devicesCol = col;
         while (col.getChildCount() > devicesBase) col.removeViewAt(col.getChildCount() - 1);
         List<Host> wifi = new ArrayList<Host>();
         List<Host> wire = new ArrayList<Host>();
+        int online = 0;
         for (Host h : hosts) {
             if (!h.active) continue;
+            online++;
             if (!filter.isEmpty() && !(h.name.toLowerCase().contains(filter.toLowerCase())
                     || h.ip.contains(filter) || h.mac.toLowerCase().contains(filter.toLowerCase()))) continue;
             if (h.type == 0) wire.add(h); else wifi.add(h);
+        }
+        if (devCountLabel != null) {
+            devCountLabel.setText(filter.isEmpty()
+                    ? online + " جهاز متصل دلوقتي"
+                    : "البحث لاقى " + (wifi.size() + wire.size()) + " من " + online);
+        }
+        if (wifi.isEmpty() && wire.isEmpty()) {
+            LinearLayout empty = cardBox();
+            TextView t = text(this, filter.isEmpty() ? "مفيش أجهزة متصلة" : "مفيش جهاز فيه «" + filter + "»",
+                    15, TXT, true);
+            t.setGravity(Gravity.CENTER);
+            empty.addView(t, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            TextView sub = text(this, filter.isEmpty()
+                    ? "لما جهاز يتصل بالواي فاي أو بالسلك هيظهر هنا."
+                    : "جرّب جزء من الاسم، أو العنوان، أو الماك.", 11, MUTED, false);
+            sub.setGravity(Gravity.CENTER);
+            sub.setPadding(0, dpx(6), 0, 0);
+            empty.addView(sub, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            if (!filter.isEmpty()) {
+                TextView clearAll = text(this, "امسح البحث", 13, ACCENT, true);
+                clearAll.setGravity(Gravity.CENTER);
+                clearAll.setMinHeight(dpx(48));
+                clearAll.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        filter = "";
+                        showDevices();
+                    }
+                });
+                empty.addView(clearAll, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(48)));
+            }
+            add(col, empty, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+            return;
         }
         add(col, sectionRow("واي فاي", String.valueOf(wifi.size())), MATCH_PARENT, WRAP_CONTENT);
         for (Host h : wifi) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(12));
         add(col, sectionRow("سلك", String.valueOf(wire.size())), MATCH_PARENT, WRAP_CONTENT);
         for (Host h : wire) add(col, deviceRow(h), MATCH_PARENT, WRAP_CONTENT, dpx(12));
-        if (wifi.isEmpty() && wire.isEmpty()) {
-            TextView t = text(this, "مفيش أجهزة متصلة", 13, MUTED, false);
-            t.setGravity(Gravity.CENTER);
-            add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(24));
-        }
     }
 
     private LinearLayout deviceRow(final Host h) {
@@ -2019,6 +2133,14 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { showAlerts(); }
         });
         add(toolsCard, alRow, MATCH_PARENT, WRAP_CONTENT);
+        add(toolsCard, divider(), MATCH_PARENT, 1);
+        LinearLayout pinRow = infoRow("ثقة شهادة الراوتر",
+                Pins.has(router.host) ? Pins.shortForm(Pins.pinned(router.host)) : "لسه ماتسجلتش",
+                Pins.has(router.host) ? GREEN : MUTED);
+        pinRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPinSheet(); }
+        });
+        add(toolsCard, pinRow, MATCH_PARENT, WRAP_CONTENT);
         add(toolsCard, divider(), MATCH_PARENT, 1);
         LinearLayout guestRowS = infoRow("ضيف جديد بكود QR", "افتح", ACCENT);
         guestRowS.setOnClickListener(new View.OnClickListener() {
@@ -3262,6 +3384,126 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ------------------------------------------------------------------ the router's certificate */
+
+    /**
+     * The router answered with a different certificate from the one this phone learned. Two things
+     * cause that: the router was replaced, or somebody on the same Wi-Fi is answering in its place.
+     * The app cannot tell which, so it says both and lets him decide, showing both fingerprints.
+     */
+    void pinTrustSheet(final String ip) {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(this, "شهادة الراوتر اتغيرت", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "الموبايل بيسجل شهادة الراوتر أول مرة يدخل عليه، وبعد كده يرفض أي شهادة تانية. "
+                + "الشهادة اللي بترد دلوقتي مش هي المسجلة. يا إما الراوتر اتغير، يا إما حد تاني على نفس الواي فاي "
+                + "بيحاول ياخد باسورد الراوتر. متكملش غير لو انت اللي غيّرت الراوتر.", 13, MUTED, false);
+        sub.setPadding(0, dpx(8), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout fp = cardBox();
+        add(fp, infoRow("الشهادة المسجلة", Pins.shortForm(Pins.pinned(ip)), GREEN), MATCH_PARENT, WRAP_CONTENT);
+        add(fp, divider(), MATCH_PARENT, 1);
+        add(fp, infoRow("الشهادة الجديدة", Pins.shortForm(Pins.current(ip)), RED), MATCH_PARENT, WRAP_CONTENT);
+        add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        TextView trust = bigButton("أنا غيرت الراوتر — اثق في الشهادة الجديدة");
+        trust.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Pins.trust(ip);
+                router.clearPinChanged();
+                overlay.setVisibility(View.GONE);
+                showConnect();
+                toast("الشهادة الجديدة اتسجلت — دوس اتصال");
+            }
+        });
+        add(sheet, trust, MATCH_PARENT, dpx(48), dpx(16));
+
+        TextView cancel = text(this, "لأ، سيبها", 13, MUTED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpx(14), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(44));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        placeSheet(sc, 0, 30);
+    }
+
+    /** What this phone knows about the router's certificate, and the one control that changes it. */
+    void showPinSheet() {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
+
+        add(sheet, text(this, "ثقة شهادة الراوتر", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
+        TextView sub = text(this, "أول مرة التطبيق يدخل على الراوتر بيسجل شهادته، وبعد كده يرفض أي شهادة تانية. "
+                + "ده اللي بيمنع حد على نفس الواي فاي إنه ينتحل الراوتر وياخد الباسورد.", 13, MUTED, false);
+        sub.setPadding(0, dpx(8), 0, 0);
+        add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
+
+        LinearLayout fp = cardBox();
+        add(fp, infoRow("الراوتر", router.host, 0), MATCH_PARENT, WRAP_CONTENT);
+        add(fp, divider(), MATCH_PARENT, 1);
+        add(fp, infoRow("الشهادة المسجلة",
+                Pins.has(router.host) ? Pins.shortForm(Pins.pinned(router.host)) : "لسه ماتسجلتش",
+                Pins.has(router.host) ? GREEN : MUTED), MATCH_PARENT, WRAP_CONTENT);
+        add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
+
+        if (Pins.has(router.host)) {
+            TextView forget = text(this, "امسح الثقة (لو غيرت الراوتر)", 15, RED, true);
+            forget.setGravity(Gravity.CENTER);
+            forget.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, this));
+            forget.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Pins.forget(router.host);
+                    overlay.setVisibility(View.GONE);
+                    showSettings();
+                    toast("الثقة اتمسحت — أول اتصال هيسجل شهادة الراوتر الجديدة");
+                }
+            });
+            add(sheet, forget, MATCH_PARENT, dpx(48), dpx(16));
+        }
+
+        TextView close = text(this, "تمام", 13, MUTED, true);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, dpx(14), 0, 0);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, close, MATCH_PARENT, dpx(44));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        placeSheet(sc, 0, 30);
+    }
+
     /* ------------------------------------------------------------------ ways into a guest invite */
 
     /** «امسح كود دعوة» asks which way: the camera, or a typed code. Never one without the other. */
@@ -3385,22 +3627,10 @@ public class MainActivity extends Activity {
      * long code instead of being left guessing.
      */
     String openTypedInvite(String typed) {
-        String t = typed == null ? "" : typed.trim().replace("\n", "").replace("\r", "");
+        String t = typed == null ? "" : typed.trim();
         if (t.isEmpty()) return "اكتب الكود الأول";
-        if (t.startsWith(Invite.PREFIX)) {
-            Invite in = Invite.parse(this, t);
-            if (!in.error.isEmpty()) return in.error;
-            showInvite(in);
-            return null;
-        }
-        /* the long code: everything the guest needs, no server and no camera */
-        if (InviteCode.looksLikeCode(t)) {
-            Invite coded = InviteCode.decode(this, t);
-            if (coded == null) return "الكود مش مقروء — اتأكد إنك نسخته كله، من غير ما تنقص حرف";
-            showInvite(coded);
-            return null;
-        }
-        if (Invite.looksLikeCode(t) && t.length() == 6) {
+        /* the six-character code only exists on the phone that made the invite */
+        if (Invite.looksLikeCode(t)) {
             String want = Invite.normalizeCode(t);
             for (int i = usage.invites.size() - 1; i >= 0; i--) {
                 Invite in = usage.invites.get(i);
@@ -3412,7 +3642,14 @@ public class MainActivity extends Activity {
             }
             return "الكود ده مش موجود على الموبايل ده. الكود القصير بيتفتح على موبايل صاحب البيت؛ استخدم الـQR أو الكود الطويل.";
         }
-        return "الكود لازم 6 حروف وأرقام، أو كود الإذن الطويل اللي بيبدأ بـ waslatbayti://";
+        /* everything else: the whole code, or a code sitting inside a longer message.
+           The reader finds it, checks the tag before using any field, and says what went wrong. */
+        InviteCode.Read read = InviteCode.read(this, t);
+        if (read.invite != null) {
+            showInvite(read.invite);
+            return null;
+        }
+        return read.error;
     }
 
     /* ------------------------------------------------------------------ scanning an invite */
@@ -3640,7 +3877,7 @@ public class MainActivity extends Activity {
      * The Wi-Fi password stays on the guest's phone after the invite ends, so revoking has to cut
      * the device at the router: the owner picks the guest's device here and it gets blocked by MAC.
      */
-    private void revokeSheet(final Invite in) {
+    void revokeSheet(final Invite in) {
         overlay.removeAllViews();
         overlay.setVisibility(View.VISIBLE);
         View dim = new View(this);

@@ -47,21 +47,35 @@ public class BcTls {
 
     /**
      * The router's web UI serves a self-signed certificate and only speaks TLS 1.0/1.1, so there is
-     * no CA chain to validate against and no hostname that can be checked. This is limited to the
-     * router connection; it is not used for anything on the internet.
+     * no CA chain to validate against and no hostname that can be checked. What is checked is the
+     * key this phone learned on the first handshake (see {@link Pins}): a different key fails here,
+     * before anything is written. This is limited to the router connection; it is not used for
+     * anything on the internet.
      */
-    public static X509TrustManager trustAll() {
+    public static X509TrustManager pinned(final String host) {
         return new X509TrustManager() {
             public void checkClientTrusted(X509Certificate[] c, String a) { }
-            public void checkServerTrusted(X509Certificate[] c, String a) { }
+
+            public void checkServerTrusted(X509Certificate[] c, String a)
+                    throws java.security.cert.CertificateException {
+                if (c == null || c.length == 0) {
+                    throw new java.security.cert.CertificateException("مفيش شهادة من الراوتر");
+                }
+                try {
+                    Pins.verify(host, c[0]);
+                } catch (Pins.Mismatch m) {
+                    throw new java.security.cert.CertificateException(Pins.MISMATCH_MARK + m.getMessage());
+                }
+            }
+
             public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
         };
     }
 
-    public static SSLSocketFactory factory() throws Exception {
+    public static SSLSocketFactory factory(String host) throws Exception {
         init();
         SSLContext ctx = SSLContext.getInstance("TLS", "BCJSSE");
-        ctx.init(null, new TrustManager[]{trustAll()}, new SecureRandom());
+        ctx.init(null, new TrustManager[]{pinned(host)}, new SecureRandom());
         return ctx.getSocketFactory();
     }
 

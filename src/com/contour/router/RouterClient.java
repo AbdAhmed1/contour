@@ -122,6 +122,11 @@ public class RouterClient {
         negotiatedKey = "";
     }
     private String lastError = "";
+    /** Set when the handshake was refused because the router presented a different certificate. */
+    private boolean pinChanged = false;
+
+    public boolean isPinChanged() { return pinChanged; }
+    public void clearPinChanged() { pinChanged = false; }
     private static final SecureRandom RNG = new SecureRandom();
 
     public String getLastError() { return lastError; }
@@ -180,6 +185,7 @@ public class RouterClient {
 
     private boolean doLogin(String ip, String user, String pwd) {
         host = ip;
+        pinChanged = false;
         if (user == null || user.trim().isEmpty()) user = "admin";
         user = user.trim();
         password = pwd;
@@ -282,6 +288,11 @@ public class RouterClient {
             loggedIn = true;
             sessionLost = false;
             return true;
+        } catch (Pins.Mismatch pm) {
+            pinChanged = true;
+            trace.append(stage).append(" ✗ شهادة الراوتر اتغيرت\n");
+            lastError = "شهادة الراوتر اتغيرت عن اللي اتسجلت أول مرة. لو مغيرتش الراوتر، حد تاني على الشبكة بيحاول ينتحل. لو انت اللي غيرته: الإعدادات ← ثقة الشهادة ← اثق في الشهادة الجديدة.";
+            return false;
         } catch (Exception ex) {
             trace.append(stage).append(" ✗ ").append(fullErr(ex)).append("\n");
             lastError = stage + ": " + shortMsg(ex);
@@ -690,6 +701,9 @@ public class RouterClient {
         String firstErr;
         try {
             return Tls.exchange(host, p, req, ver, sc, 9000);
+        } catch (Pins.Mismatch pm) {
+            pinChanged = true;
+            throw pm;
         } catch (Tls.NotSent ns) {
             // nothing reached the router, so the BouncyCastle attempt cannot duplicate a write
             firstErr = ns.getMessage();
@@ -700,6 +714,10 @@ public class RouterClient {
         try {
             return bcExchange(req);
         } catch (Throwable t) {
+            if (String.valueOf(t.getMessage()).contains(Pins.MISMATCH_MARK)) {
+                pinChanged = true;
+                throw new Pins.Mismatch(host);
+            }
             throw new Exception("TLS(" + firstErr + ") BC(" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")");
         }
     }
@@ -707,7 +725,7 @@ public class RouterClient {
     private byte[] bcExchange(byte[] req) throws Exception {
         javax.net.ssl.SSLSocket s = null;
         try {
-            javax.net.ssl.SSLSocketFactory f = BcTls.factory();
+            javax.net.ssl.SSLSocketFactory f = BcTls.factory(host);
             s = (javax.net.ssl.SSLSocket) f.createSocket();
             s.connect(new java.net.InetSocketAddress(host, port <= 0 ? 443 : port), 7000);
             s.setSoTimeout(12000);

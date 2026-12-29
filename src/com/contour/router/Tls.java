@@ -49,6 +49,10 @@ public class Tls {
         Tls t;
         try {
             t = connect(host, port, version, suite, timeout);
+        } catch (Pins.Mismatch pm) {
+            /* nothing was written, and the caller has to be able to tell this apart from a
+               transport failure so it can offer to trust a replaced router */
+            throw pm;
         } catch (Exception e) {
             throw new NotSent(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
@@ -136,6 +140,9 @@ public class Tls {
 
         CertificateFactory cf = CertificateFactory.getInstance("X.509");
         X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(certDer));
+        /* trust on first use: the router's own key is remembered and a different one is refused
+           before the client key exchange, so no password can reach an impostor */
+        Pins.verify(host, cert);
         java.security.PublicKey pk = cert.getPublicKey();
         if (!(pk instanceof RSAPublicKey)) throw new Exception("مفتاح الراوتر مش RSA");
         RSAPublicKey rsa = (RSAPublicKey) pk;
@@ -292,15 +299,26 @@ public class Tls {
         byte[] plain = crypt(false, sKey, iv, body);
         if (version < 0x0302) sIv = Arrays.copyOfRange(raw, raw.length - blockLen, raw.length);
         sSeq++;
+        /* Padding and MAC are checked together, in constant time, and fail with one message: a
+           distinguishable "bad padding" error would be an oracle that lets a middleman recover
+           plaintext one block at a time. Every padding byte is checked, the MAC is computed over
+           the same bytes whichever way the padding came out, and both checks are combined into a
+           single verdict before anything is thrown. (A middleman cannot reach this code at all
+           once the certificate pin above is in place; this is the second lock.) */
         int padLen = (plain[plain.length - 1] & 0xFF) + 1;
-        if (padLen > plain.length) throw new Exception("padding غلط");
-        byte[] noPad = Arrays.copyOfRange(plain, 0, plain.length - padLen);
-        int dataLen = noPad.length - 20;
-        if (dataLen < 0) throw new Exception("MAC ناقص");
-        r.data = Arrays.copyOfRange(noPad, 0, dataLen);
-        byte[] macGot = Arrays.copyOfRange(noPad, dataLen, noPad.length);
-        byte[] macExp = mac(sMac, sSeq - 1, r.type, r.data);
-        if (!MessageDigest.isEqual(macGot, macExp)) throw new Exception("MAC غلط");
+        int padOk = (padLen <= plain.length && padLen <= blockLen) ? 0xFF : 0;
+        int dataLen = plain.length - padLen - 20;
+        if (dataLen < 0) dataLen = 0;
+        for (int i = 0; i < padLen && i < plain.length; i++) {
+            int want = padLen - 1;
+            padOk &= ((plain[plain.length - 1 - i] & 0xFF) == want) ? 0xFF : 0;
+        }
+        byte[] data = Arrays.copyOfRange(plain, 0, dataLen);
+        byte[] macGot = Arrays.copyOfRange(plain, dataLen, Math.max(dataLen, plain.length - padLen));
+        byte[] macExp = mac(sMac, sSeq - 1, r.type, data);
+        boolean macOk = macGot.length == macExp.length && MessageDigest.isEqual(macGot, macExp);
+        if (padOk == 0 || !macOk) throw new Exception("سجل مشفر مش سليم");
+        r.data = data;
         return r;
     }
 

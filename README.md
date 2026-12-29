@@ -14,8 +14,24 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v56 (versionCode 56, versionName 5.6)
+## Current build: v65 (versionCode 65, versionName 6.5)
 
+- The certificate review and the invite review, in one build:
+  - the router's certificate is remembered on the first successful handshake and a different one is
+    refused before a request is written, with a screen that explains both fingerprints and one control
+    to trust a replaced router (Settings → «ثقة شهادة الراوتر»);
+  - the invite code is v3: the tag is keyed from the network secret the code already carries, so a
+    guest's phone can check it, and it is checked in constant time before any field is used; the id is
+    64 bits instead of a 32-bit hash; a v2 code is refused with a reason instead of half-read;
+  - the invites screen lists every invite with its own state and actions. Nothing is revoked without a
+    confirmation, and making an invite for one guest no longer revokes another;
+  - «بلا حد» and «دائم» read as themselves instead of a countdown or a zero; a long guest name wraps and
+    opens a full record; the guest's name survives every chip and role change; decimals that the field
+    cannot hold are refused instead of rounded; a code pasted inside a WhatsApp message is found; device
+    search has a clear button and a result count, and the list has a visible refresh with the time it
+    was read; an expired or revoked invite offers the next step instead of a dead end;
+  - an invite that expires while the guest's screen is open stops offering the network, and the owner's
+    card follows its own countdown.
 - The app's display name is now «وصلة بيتي» (`@string/app_name`) and the launcher icon is the chosen
   option-B artwork, drawn as adaptive layers (background / foreground / monochrome) plus legacy PNGs at
   every density. The package name stays `com.contour.router`, so this installs over v55.
