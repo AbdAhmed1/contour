@@ -190,3 +190,22 @@ when the members section was present). Blocked-devices count is a badge like the
 section counters.
 
 Build: versionCode 62 / versionName 6.2. sha256 2dd3f816f312def44e343cd84ef6027efc7eea3e652abcf7f18322d8772ec43b
+
+## v63 — «بلا حد» becomes the first chip of its row
+
+The v62 build put «بلا حد» on the label line, floating beside «المدة» / «الكوتة» /
+«أقصى سرعة», so it read as part of the label. It is now the first chip of the
+choice row for each dimension, one row of choices: بلا حد · 30 دقيقة · ساعة ·
+3 ساعات · يوم (and the same shape for الكوتة and أقصى سرعة).
+
+«بلا حد» hugs its own width, the numbers share the remaining width, so every row
+of choices is flush on both sides and no label gets clipped (a five-chip row
+cannot be five equal weights inside 320dp at 13sp). While «بلا حد» is on, the
+numbers stay in place and read as inert (muted text, faint stroke) and one tap on
+any of them turns the limit back on.
+
+Robolectric note: `setSingleLine(true)` on these chips made their text vanish in
+the native-graphics capture (text measured, not drawn), so the chips do not use
+it. Device rendering was never the problem; the capture was.
+
+Build: versionCode 63 / versionName 6.3, invite code format still v2.

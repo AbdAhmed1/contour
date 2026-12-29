@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -822,19 +823,6 @@ class Screens {
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
         llp.weight = 1;
         row.addView(l, llp);
-        final TextView noLimit = text(c, "بلا حد", 13, unlimited ? ACCENT : MUTED, true);
-        noLimit.setGravity(Gravity.CENTER);
-        noLimit.setBackground(roundStroke(unlimited ? 0xFF1B1A2E : 0x00FFFFFF,
-                unlimited ? ACCENT : STROKE, 10, 1, c));
-        noLimit.setPadding(dpx(14), dpx(10), dpx(14), dpx(10));
-        noLimit.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean now = !unlimitedFlag(which);
-                setUnlimited(which, now);
-                a.showGuest();
-            }
-        });
-        row.addView(noLimit, new LinearLayout.LayoutParams(WRAP_CONTENT, dpx(40)));
         add(wrap, row, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         if (unlimited) {
@@ -1013,16 +1001,37 @@ class Screens {
     }
 
     private LinearLayout chips(String[] labels, long[] values, long[] state, final int which) {
-        LinearLayout row = a.hrow();
+        final boolean unlimitedChoice = which == 0 || which == 1 || which == 2;
+        LinearLayout strip = a.hrow();
         final List<TextView> views = new ArrayList<TextView>();
+        final TextView noLimit;
+        if (unlimitedChoice) {
+            /* «بلا حد» is the first choice in the same row, not a control on the label */
+            noLimit = text(c, "بلا حد", 13, MUTED, true);
+            noLimit.setGravity(Gravity.CENTER);
+            noLimit.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
+            noLimit.setPadding(dpx(10), 0, dpx(10), 0);
+            noLimit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    setUnlimited(which, !unlimitedFlag(which));
+                    a.showGuest();
+                }
+            });
+            strip.addView(noLimit, new LinearLayout.LayoutParams(WRAP_CONTENT, dpx(40)));
+        } else {
+            noLimit = null;
+        }
         for (int i = 0; i < labels.length; i++) {
             final long v = values[i];
             TextView ch = text(c, labels[i], 13, MUTED, true);
             ch.setGravity(Gravity.CENTER);
             ch.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
+            /* «بلا حد» hugs its own width; the numbers share what is left, so every row of
+               choices is flush on both sides and none of the labels can be clipped */
+            ch.setPadding(dpx(6), 0, dpx(6), 0);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dpx(40));
             p.weight = 1;
-            if (i > 0) p.setMargins(dpx(8), 0, 0, 0);
+            p.setMargins(dpx(6), 0, 0, 0);
             ch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     /* picking a number is also picking "there is a limit here" */
@@ -1034,22 +1043,29 @@ class Screens {
                 }
             });
             views.add(ch);
-            row.addView(ch, p);
+            strip.addView(ch, p);
         }
         /* a chip is lit only while the value really equals it, so a typed number never leaves
-           an unrelated chip looking selected */
+           an unrelated chip looking selected; while «بلا حد» is on the numbers stay in place
+           but read as inert, and one tap switches back */
         chipRefresh.add(new Runnable() {
             @Override public void run() {
                 long now = current(which);
+                boolean unlimited = unlimitedChoice && unlimitedFlag(which);
+                if (noLimit != null) {
+                    noLimit.setTextColor(unlimited ? ACCENT : MUTED);
+                    noLimit.setBackground(roundStroke(unlimited ? 0xFF1B1A2E : 0x00FFFFFF,
+                            unlimited ? ACCENT : STROKE, 10, 1, c));
+                }
                 for (int i = 0; i < views.size(); i++) {
-                    boolean on = now == values[i];
-                    views.get(i).setTextColor(on ? ACCENT : MUTED);
+                    boolean on = !unlimited && now == values[i];
+                    views.get(i).setTextColor(on ? ACCENT : (unlimited ? 0xFF56607A : MUTED));
                     views.get(i).setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF,
-                            on ? ACCENT : STROKE, 10, 1, c));
+                            on ? ACCENT : (unlimited ? 0xFF232A38 : STROKE), 10, 1, c));
                 }
             }
         });
-        return row;
+        return strip;
     }
 
     private long current(int which) {
