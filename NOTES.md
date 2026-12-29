@@ -101,3 +101,12 @@ Rules picked where the brief was open (local-only, no cloud, no account):
   error line when the number is out of range, and create/save refuses an invalid number.
 - Decided: the invite carries the device count the owner typed (it was hard-coded to one before);
   the default is still one device.
+- The speed fields are typed too: تحميل and رفع on تحديد السرعة, and سرعة التقليل on the quota sheet
+  (1..1000 Mbps, unit in the label, the +/- buttons stay as shortcuts, a non-number says «ده مش رقم»).
+- The month quota on «كوتة الشهر» is a typed GB field with +/- and the presets kept.
+- Fixed the chip highlight: a chip is lit only while the value really equals it, and typing or
+  nudging the value re-evaluates every chip on that screen (guest screen and quota sheet).
+- Fixed «إضافة من الأجهزة» on الحظر: it opened tab 0, which became الرئيسية in v57, so it looked like
+  it threw the user home. It now opens a device picker sheet (name, IP, MAC, احظر per row); closing
+  it comes back to الحظر, and when the router session is closed it says so in the sheet instead of
+  navigating.

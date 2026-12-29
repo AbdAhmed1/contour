@@ -35,6 +35,7 @@ class Screens {
 
     private final MainActivity a;
     private final Context c;
+    private final List<Runnable> chipRefresh = new ArrayList<Runnable>();
 
     Screens(MainActivity a) {
         this.a = a;
@@ -468,26 +469,39 @@ class Screens {
         add(sheet, periodRow, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
         /* amount */
+        final Runnable[] presetRefresh = new Runnable[1];
+        LinearLayout amountHead = a.hrow();
+        TextView amountLabel = muted("الكوتة  ·  جيجا", 13);
+        LinearLayout.LayoutParams allp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        allp.weight = 1;
+        amountHead.addView(amountLabel, allp);
+        LinearLayout minus = a.circleButton(Icon.MINUS, MUTED);
+        LinearLayout plus = a.circleButton(Icon.PLUS, MUTED);
+        amountHead.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        LinearLayout.LayoutParams aplp = new LinearLayout.LayoutParams(dpx(34), dpx(34));
+        aplp.setMargins(dpx(8), 0, 0, 0);
+        amountHead.addView(plus, aplp);
+        add(sheet, amountHead, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+
         final android.widget.EditText amountIn = new android.widget.EditText(c);
         amountIn.setText(amount[0] <= 0 ? "0" : numText(amount[0]));
         amountIn.setTextSize(18);
         amountIn.setTextColor(TXT);
-        amountIn.setBackground(null);
+        amountIn.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
+        amountIn.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
         amountIn.setSingleLine(true);
-        amountIn.setGravity(Gravity.CENTER);
-        amountIn.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amountIn.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
         amountIn.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         amountIn.setTextDirection(View.TEXT_DIRECTION_LTR);
-        LinearLayout amountBox = a.hrow();
-        amountBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
-        amountBox.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
-        LinearLayout minus = a.circleButton(Icon.MINUS, MUTED);
-        LinearLayout plus = a.circleButton(Icon.PLUS, MUTED);
+        amountIn.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        add(sheet, amountIn, MATCH_PARENT, dpx(52), dpx(8));
+
         minus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 double gb = Math.max(0, Math.round(amount[0] / 1073741824.0) - 1);
                 amount[0] = (long) (gb * 1073741824L);
                 amountIn.setText(numText(amount[0]));
+                if (presetRefresh[0] != null) presetRefresh[0].run();
             }
         });
         plus.setOnClickListener(new View.OnClickListener() {
@@ -495,22 +509,13 @@ class Screens {
                 double gb = Math.min(500, Math.round(amount[0] / 1073741824.0) + 1);
                 amount[0] = (long) (gb * 1073741824L);
                 amountIn.setText(numText(amount[0]));
+                if (presetRefresh[0] != null) presetRefresh[0].run();
             }
         });
-        amountBox.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-        LinearLayout.LayoutParams avlp = new LinearLayout.LayoutParams(0, dpx(40));
-        avlp.weight = 1;
-        amountBox.addView(amountIn, avlp);
-        amountBox.addView(text(c, "جيجا", 13, MUTED, false), new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        amountBox.addView(plus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
 
         final TextView amountErr = text(c, "من 0 لـ500 جيجا", 11, RED, false);
         amountErr.setVisibility(View.GONE);
         amountErr.setPadding(dpx(2), dpx(6), dpx(2), 0);
-
-        TextView amountLabel = a.label("الكوتة");
-        add(sheet, amountLabel, MATCH_PARENT, WRAP_CONTENT, dpx(16));
-        add(sheet, amountBox, MATCH_PARENT, WRAP_CONTENT, dpx(8));
         add(sheet, amountErr, MATCH_PARENT, WRAP_CONTENT);
 
         amountIn.addTextChangedListener(new android.text.TextWatcher() {
@@ -519,6 +524,7 @@ class Screens {
                 boolean bad = Double.isNaN(gb) || gb < 0 || gb > 500;
                 amountErr.setVisibility(bad ? View.VISIBLE : View.GONE);
                 if (!bad) amount[0] = (long) (gb * 1073741824L);
+                if (presetRefresh[0] != null) presetRefresh[0].run();
             }
             public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
             public void onTextChanged(CharSequence s2, int x, int y, int z) { }
@@ -527,11 +533,23 @@ class Screens {
         LinearLayout quick = a.hrow();
         final long[] presets = {0, 5368709120L, 10737418240L, 21474836480L, 53687091200L};
         String[] presetLabels = {"مفيش", "5", "10", "20", "50"};
+        final List<TextView> presetViews = new ArrayList<TextView>();
+        final Runnable refreshPresets = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < presetViews.size(); i++) {
+                    boolean on = amount[0] == presets[i];
+                    presetViews.get(i).setTextColor(on ? ACCENT : MUTED);
+                    presetViews.get(i).setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF,
+                            on ? ACCENT : STROKE, 10, 1, c));
+                }
+            }
+        };
         for (int i = 0; i < presets.length; i++) {
             final long pv = presets[i];
-            TextView ch = text(c, presetLabels[i], 13, amount[0] == pv ? ACCENT : MUTED, true);
+            TextView ch = text(c, presetLabels[i], 13, MUTED, true);
             ch.setGravity(Gravity.CENTER);
-            ch.setBackground(roundStroke(0x00FFFFFF, amount[0] == pv ? 0xFF2A2545 : STROKE, 10, 1, c));
+            ch.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
+            presetViews.add(ch);
             LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(0, dpx(36));
             chp.weight = 1;
             if (i > 0) chp.setMargins(dpx(8), 0, 0, 0);
@@ -539,10 +557,13 @@ class Screens {
                 @Override public void onClick(View v) {
                     amount[0] = pv;
                     amountIn.setText(numText(amount[0]));
+                    refreshPresets.run();
                 }
             });
             quick.addView(ch, chp);
         }
+        presetRefresh[0] = refreshPresets;
+        refreshPresets.run();
         add(sheet, quick, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
         /* alerts at 50 and 80 */
@@ -587,24 +608,64 @@ class Screens {
             });
             sheet.addView(opt, olp);
         }
+        final android.widget.EditText speedIn = new android.widget.EditText(c);
+        final TextView speedErr = text(c, "السرعة من 1 لـ1000 Mbps", 11, RED, false);
         if (at100[0].equals("throttle")) {
-            speedBox.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
-            speedBox.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
+            LinearLayout sHead = a.hrow();
+            TextView sLbl = muted("سرعة التقليل  ·  Mbps", 13);
+            LinearLayout.LayoutParams sllp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            sllp.weight = 1;
+            sHead.addView(sLbl, sllp);
             LinearLayout sm = a.circleButton(Icon.MINUS, MUTED);
             LinearLayout splus = a.circleButton(Icon.PLUS, MUTED);
-            speedV.setGravity(Gravity.CENTER);
+            sHead.addView(sm, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+            LinearLayout.LayoutParams splp = new LinearLayout.LayoutParams(dpx(34), dpx(34));
+            splp.setMargins(dpx(8), 0, 0, 0);
+            sHead.addView(splus, splp);
+            add(sheet, sHead, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+
+            speedIn.setText(String.valueOf(speed[0]));
+            speedIn.setTextSize(18);
+            speedIn.setTextColor(TXT);
+            speedIn.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, c));
+            speedIn.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+            speedIn.setSingleLine(true);
+            speedIn.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+            speedIn.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            speedIn.setTextDirection(View.TEXT_DIRECTION_LTR);
+            speedIn.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                    | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            add(sheet, speedIn, MATCH_PARENT, dpx(52), dpx(8));
+
             sm.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { speed[0] = Math.max(1, speed[0] - 1); speedV.setText(speed[0] + " Mbps"); }
+                @Override public void onClick(View v) {
+                    speed[0] = Math.max(1, speed[0] - 1);
+                    speedIn.setText(String.valueOf(speed[0]));
+                }
             });
             splus.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { speed[0] = Math.min(100, speed[0] + 1); speedV.setText(speed[0] + " Mbps"); }
+                @Override public void onClick(View v) {
+                    speed[0] = Math.min(1000, speed[0] + 1);
+                    speedIn.setText(String.valueOf(speed[0]));
+                }
             });
-            speedBox.addView(sm, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-            LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-            svlp.weight = 1;
-            speedBox.addView(speedV, svlp);
-            speedBox.addView(splus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-            add(sheet, speedBox, MATCH_PARENT, dpx(52), dpx(8));
+
+            speedErr.setVisibility(View.GONE);
+            speedErr.setPadding(dpx(2), dpx(4), dpx(2), 0);
+            add(sheet, speedErr, MATCH_PARENT, WRAP_CONTENT);
+
+            speedIn.addTextChangedListener(new android.text.TextWatcher() {
+                public void afterTextChanged(android.text.Editable e) {
+                    double d = parseNum(e.toString());
+                    boolean bad = Double.isNaN(d) || d < 1 || d > 1000;
+                    speedErr.setText(Double.isNaN(d) ? "ده مش رقم — اكتب رقم من 1 لـ1000 Mbps"
+                            : "السرعة من 1 لـ1000 Mbps");
+                    speedErr.setVisibility(bad ? View.VISIBLE : View.GONE);
+                    if (!bad) speed[0] = (int) Math.round(d);
+                }
+                public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
+                public void onTextChanged(CharSequence s2, int x, int y, int z) { }
+            });
         }
 
         if (host != null && a.usage.usage(host.mac) < 0) {
@@ -623,6 +684,15 @@ class Screens {
                     return;
                 }
                 amount[0] = (long) (typed * 1073741824L);
+                if ("throttle".equals(at100[0])) {
+                    double sp = parseNum(speedIn.getText().toString());
+                    if (Double.isNaN(sp) || sp < 1 || sp > 1000) {
+                        speedErr.setVisibility(View.VISIBLE);
+                        a.toast("سرعة التقليل لازم تكون من 1 لـ1000 Mbps");
+                        return;
+                    }
+                    speed[0] = (int) Math.round(sp);
+                }
                 UsageStore.Quota nq = a.usage.quota(key);
                 nq.bytes = amount[0];
                 nq.alert50 = a50[0];
@@ -692,6 +762,7 @@ class Screens {
                 boolean bad = Double.isNaN(v) || v < min || v > max;
                 err.setVisibility(bad ? View.VISIBLE : View.GONE);
                 if (!bad) store(which, v);
+                refreshChips();
             }
             public void beforeTextChanged(CharSequence s2, int x, int y, int z) { }
             public void onTextChanged(CharSequence s2, int x, int y, int z) { }
@@ -832,12 +903,12 @@ class Screens {
 
     private LinearLayout chips(String[] labels, long[] values, long[] state, final int which) {
         LinearLayout row = a.hrow();
+        final List<TextView> views = new ArrayList<TextView>();
         for (int i = 0; i < labels.length; i++) {
             final long v = values[i];
-            boolean on = state[0] == v;
-            TextView ch = text(c, labels[i], 13, on ? ACCENT : MUTED, true);
+            TextView ch = text(c, labels[i], 13, MUTED, true);
             ch.setGravity(Gravity.CENTER);
-            ch.setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF, on ? ACCENT : STROKE, 10, 1, c));
+            ch.setBackground(roundStroke(0x00FFFFFF, STROKE, 10, 1, c));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dpx(40));
             p.weight = 1;
             if (i > 0) p.setMargins(dpx(8), 0, 0, 0);
@@ -850,9 +921,34 @@ class Screens {
                     a.showGuest();
                 }
             });
+            views.add(ch);
             row.addView(ch, p);
         }
+        /* a chip is lit only while the value really equals it, so a typed number never leaves
+           an unrelated chip looking selected */
+        chipRefresh.add(new Runnable() {
+            @Override public void run() {
+                long now = current(which);
+                for (int i = 0; i < views.size(); i++) {
+                    boolean on = now == values[i];
+                    views.get(i).setTextColor(on ? ACCENT : MUTED);
+                    views.get(i).setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF,
+                            on ? ACCENT : STROKE, 10, 1, c));
+                }
+            }
+        });
         return row;
+    }
+
+    private long current(int which) {
+        if (which == 0) return a.guestMinutes;
+        if (which == 1) return a.guestQuota;
+        if (which == 2) return a.guestSpeed;
+        return a.guestDevices;
+    }
+
+    private void refreshChips() {
+        for (Runnable r : chipRefresh) r.run();
     }
 
     private void qrCard(LinearLayout col, final Invite in) {

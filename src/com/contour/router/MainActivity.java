@@ -1325,7 +1325,7 @@ public class MainActivity extends Activity {
         plp.setMargins(dpx(10), 0, 0, 0);
         addBtn.addView(new Icon(this, Icon.PLUS, ACCENT, 18), plp);
         addBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { goTab(0); }
+            @Override public void onClick(View v) { openDevicePicker(); }
         });
         add(col, addBtn, MATCH_PARENT, WRAP_CONTENT, dpx(16));
 
@@ -1367,6 +1367,144 @@ public class MainActivity extends Activity {
             TextView t = text(this, "مفيش أجهزة محظورة", 13, MUTED, false);
             t.setGravity(Gravity.CENTER);
             add(col, t, MATCH_PARENT, WRAP_CONTENT, dpx(24));
+        }
+    }
+
+    /* ------------------------------------------------------------------ device picker (block) */
+
+    /**
+     * The picker behind «إضافة من الأجهزة». It never navigates away: closing it comes back to
+     * الحظر, and when the router session is gone it says so here instead of leaving the screen.
+     */
+    private void openDevicePicker() {
+        overlay.removeAllViews();
+        overlay.setVisibility(View.VISIBLE);
+
+        View dim = new View(this);
+        dim.setBackgroundColor(0xCC000000);
+        dim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showBlock();
+            }
+        });
+        overlay.addView(dim, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
+
+        LinearLayout top = hrow();
+        TextView t = text(this, "إضافة من الأجهزة", 18, TXT, true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        tlp.weight = 1;
+        top.addView(t, tlp);
+        LinearLayout close = circleButton(Icon.CLOSE, MUTED);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showBlock();
+            }
+        });
+        top.addView(close, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        add(sheet, top, MATCH_PARENT, WRAP_CONTENT);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        add(sheet, list, MATCH_PARENT, WRAP_CONTENT, dpx(12));
+
+        if (!connected) {
+            TextView why = text(this, "الجلسة مع الراوتر مقفولة، فمش قادر أجيب قائمة الأجهزة. دخل على الراوتر الأول وبعدين ارجع هنا.", 13, RED, false);
+            add(list, why, MATCH_PARENT, WRAP_CONTENT);
+        } else {
+            fillPicker(list);
+            if (hosts.isEmpty()) {
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try { loadHosts(); loadBlocked(); } catch (Throwable ignored) { }
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (overlay.getVisibility() == View.VISIBLE) {
+                                    list.removeAllViews();
+                                    fillPicker(list);
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        }
+
+        TextView cancel = text(this, "إلغاء", 13, MUTED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dpx(14), 0, 0);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                overlay.setVisibility(View.GONE);
+                showBlock();
+            }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(44), dpx(8));
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        bp.gravity = Gravity.BOTTOM;
+        bp.bottomMargin = dpx(12);
+        bp.topMargin = dpx(30);
+        overlay.addView(sc, bp);
+    }
+
+    private void fillPicker(LinearLayout list) {
+        int n = 0;
+        for (final Host h : new ArrayList<Host>(hosts)) {
+            if (!h.active) continue;
+            n++;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            card.setBackground(roundStroke(CARD, CARD_STROKE, 14, 1, this));
+            card.setPadding(dpx(14), dpx(12), dpx(14), dpx(12));
+
+            LinearLayout head = hrow();
+            head.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6B7488, 18),
+                    new LinearLayout.LayoutParams(dpx(18), dpx(18)));
+            TextView name = text(this, h.name, 15, TXT, true);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+            nlp.weight = 1;
+            nlp.setMargins(dpx(10), 0, 0, 0);
+            head.addView(name, nlp);
+            card.addView(head, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            TextView ipm = text(this, h.ip + " · " + h.mac.replace(":", "-"), 11, MUTED, false);
+            ipm.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            ipm.setTextDirection(View.TEXT_DIRECTION_LTR);
+            ipm.setPadding(0, dpx(4), 0, 0);
+            card.addView(ipm, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            LinearLayout act = hrow();
+            act.setGravity(Gravity.LEFT);
+            TextView blk = text(this, "احظر", 13, RED, true);
+            blk.setPadding(0, dpx(8), 0, 0);
+            act.addView(blk, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+            card.addView(act, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+
+            card.setClickable(true);
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    overlay.setVisibility(View.GONE);
+                    blockHost(h);
+                }
+            });
+            add(list, card, MATCH_PARENT, WRAP_CONTENT, dpx(10));
+        }
+        if (n == 0) {
+            TextView empty = text(this, "بجيب الأجهزة من الراوتر…", 13, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dpx(16), 0, dpx(16));
+            add(list, empty, MATCH_PARENT, WRAP_CONTENT);
         }
     }
 
@@ -2964,32 +3102,69 @@ public class MainActivity extends Activity {
         add(sheet, save, MATCH_PARENT, dpx(52), dpx(16));
     }
 
+    /** Speed in Mbps: type it in the field, or nudge it with +/-. Both write the same value. */
     private LinearLayout stepper(String label, final int[] value) {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        TextView l = label(label);
-        add(wrap, l, MATCH_PARENT, WRAP_CONTENT);
-        LinearLayout box = hrow();
-        box.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
-        box.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
-        final TextView v = text(this, value[0] + " Mbps", 15, TXT, true);
-        v.setGravity(Gravity.CENTER);
-        v.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        v.setTextDirection(View.TEXT_DIRECTION_LTR);
+
+        LinearLayout head = hrow();
+        TextView l = label(label + "  ·  Mbps");
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
+        llp.weight = 1;
+        head.addView(l, llp);
         LinearLayout minus = circleButton(Icon.MINUS, MUTED);
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { value[0] = Math.max(1, value[0] - 1); v.setText(value[0] + " Mbps"); }
-        });
         LinearLayout plus = circleButton(Icon.PLUS, MUTED);
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { value[0] = Math.min(1000, value[0] + 1); v.setText(value[0] + " Mbps"); }
+        head.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dpx(34), dpx(34));
+        plp.setMargins(dpx(8), 0, 0, 0);
+        head.addView(plus, plp);
+        add(wrap, head, MATCH_PARENT, WRAP_CONTENT);
+
+        final EditText in = new EditText(this);
+        in.setText(String.valueOf(value[0]));
+        in.setTextSize(18);
+        in.setTextColor(TXT);
+        in.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
+        in.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
+        in.setSingleLine(true);
+        in.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+        in.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        in.setTextDirection(View.TEXT_DIRECTION_LTR);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        add(wrap, in, MATCH_PARENT, dpx(52), dpx(8));
+
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                value[0] = Math.max(1, value[0] - 1);
+                in.setText(String.valueOf(value[0]));
+            }
         });
-        box.addView(minus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-        vlp.weight = 1;
-        box.addView(v, vlp);
-        box.addView(plus, new LinearLayout.LayoutParams(dpx(34), dpx(34)));
-        add(wrap, box, MATCH_PARENT, dpx(52), dpx(8));
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                value[0] = Math.min(1000, value[0] + 1);
+                in.setText(String.valueOf(value[0]));
+            }
+        });
+
+        final TextView err = text(this, "اكتب رقم من 1 لـ1000 Mbps", 11, RED, false);
+        err.setVisibility(View.GONE);
+        err.setPadding(dpx(2), dpx(4), dpx(2), 0);
+        add(wrap, err, MATCH_PARENT, WRAP_CONTENT);
+
+        in.addTextChangedListener(new TextWatcher() {
+            public void afterTextChanged(Editable e) {
+                String t = e.toString().trim().replace(',', '.').replace('٫', '.');
+                double d;
+                try { d = Double.parseDouble(t); } catch (Exception ex) { d = Double.NaN; }
+                boolean bad = Double.isNaN(d) || d < 1 || d > 1000;
+                err.setText(Double.isNaN(d) ? "ده مش رقم — اكتب رقم من 1 لـ1000 Mbps"
+                        : "السرعة من 1 لـ1000 Mbps");
+                err.setVisibility(bad ? View.VISIBLE : View.GONE);
+                if (!bad) value[0] = (int) Math.round(d);
+            }
+            public void beforeTextChanged(CharSequence s2, int a2, int b2, int c2) { }
+            public void onTextChanged(CharSequence s2, int a2, int b2, int c2) { }
+        });
         return wrap;
     }
 
