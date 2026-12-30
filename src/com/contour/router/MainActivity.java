@@ -497,7 +497,7 @@ public class MainActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setPadding(0, dpx(28), 0, dpx(18));
+        hero.setPadding(0, dpx(6), 0, dpx(4));
 
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable outer = new GradientDrawable();
@@ -509,14 +509,14 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams rip = new FrameLayout.LayoutParams(dpx(48), dpx(48));
         rip.gravity = Gravity.CENTER;
         circle.addView(ri, rip);
-        add(hero, circle, dpx(128), dpx(128));
+        add(hero, circle, dpx(116), dpx(116));
 
         if (devMode) {
             TextView mn = text(this, "TP-Link " + modelName, 13, MUTED, false);
             mn.setPadding(0, dpx(16), 0, 0);
             add(hero, mn, WRAP_CONTENT, WRAP_CONTENT);
         }
-        add(col, hero, MATCH_PARENT, WRAP_CONTENT, dpx(16));
+        add(col, hero, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
         LinearLayout card = cardBox();
         final EditText nameField = field(prefs.getString("user", "admin"), false);
@@ -2298,18 +2298,11 @@ public class MainActivity extends Activity {
         }
 
 
-        add(col, label("الباسورد المحفوظ"), MATCH_PARENT, WRAP_CONTENT, dpx(16));
-
-        LinearLayout pw = hrow();
-        pw.setBackground(roundStroke(FIELD, FIELD_STROKE, 14, 1, this));
-        pw.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
-        TextView pv = text(this, CredentialStore.has(this) ? "محفوظ ومشفر على الموبايل" : "مفيش باسورد محفوظ",
-                13, CredentialStore.has(this) ? MUTED : RED, false);
-        LinearLayout.LayoutParams pflp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
-        pflp.weight = 1;
-        pw.addView(pv, pflp);
-        pw.addView(new Icon(this, Icon.LOCK, MUTED, 16), new LinearLayout.LayoutParams(dpx(16), dpx(16)));
-        add(col, pw, MATCH_PARENT, WRAP_CONTENT, dpx(8));
+        boolean hasPw = CredentialStore.has(this);
+        LinearLayout pwCard = cardBox();
+        add(pwCard, infoRow("الباسورد المحفوظ", hasPw ? "محفوظ ومشفر على الموبايل" : "مفيش محفوظ",
+                hasPw ? GREEN : MUTED), MATCH_PARENT, WRAP_CONTENT);
+        add(col, pwCard, MATCH_PARENT, WRAP_CONTENT, dpx(12));
 
         LinearLayout out = actionRow("خروج من الراوتر", "تقفل الجلسة على الموبايل بس", "خروج", false,
                 new Runnable() {
@@ -3279,7 +3272,8 @@ public class MainActivity extends Activity {
             View dot = new View(this);
             dot.setBackground(circle(GREEN, this));
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dpx(8), dpx(8));
-            dlp.setMargins(0, 0, dpx(8), 0);
+            /* end, not right: the gap belongs between the dot and the value in either direction */
+            dlp.setMarginEnd(dpx(8));
             r.addView(dot, dlp);
         }
         add(r, text(this, value, 14, valueColor == 0 ? TXT : valueColor, true), WRAP_CONTENT, WRAP_CONTENT);
@@ -3557,21 +3551,14 @@ public class MainActivity extends Activity {
         add(fp, infoRow("البصمة الجديدة (اللي بترد دلوقتي)", now.isEmpty() ? "—" : now, RED), MATCH_PARENT, WRAP_CONTENT);
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
-        /* the emphasised button never changes trust: it is the one that leaves everything as it is */
-        TextView cancel = bigButton("تمام، ارفض الشهادة الجديدة");
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
-        });
-        add(sheet, cancel, MATCH_PARENT, dpx(48), dpx(16));
-
-        TextView acceptHint = text(this, "لو انت اللي غيّرت الراوتر أو حدّثته، دوس هنا: البصمة الجديدة هتتحفظ مكان "
-                + "القديمة، والمرة الجاية هتقارن بيها.", 11, MUTED, false);
-        acceptHint.setPadding(0, dpx(14), 0, dpx(6));
+        /* his own router in his own home: a firmware update that regenerated the key is the common
+           case, so accepting is the primary action and refusing is the quiet one */
+        TextView acceptHint = text(this, "لو انت اللي غيّرت الراوتر أو حدّثته، اقبل الجديدة: البصمة الجديدة هتتحفظ "
+                + "مكان القديمة، والمرة الجاية هتقارن بيها.", 11, MUTED, false);
+        acceptHint.setPadding(0, dpx(16), 0, dpx(8));
         add(sheet, acceptHint, MATCH_PARENT, WRAP_CONTENT);
 
-        TextView trust = text(this, "اقبل الشهادة الجديدة وكمّل", 15, RED, true);
-        trust.setGravity(Gravity.CENTER);
-        trust.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, this));
+        TextView trust = bigButton("اقبل الشهادة الجديدة وكمّل");
         trust.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Pins.trust(ip);
@@ -3581,7 +3568,15 @@ public class MainActivity extends Activity {
                 toast("الشهادة الجديدة اتسجلت — دوس اتصال");
             }
         });
-        add(sheet, trust, MATCH_PARENT, dpx(48), dpx(12));
+        add(sheet, trust, MATCH_PARENT, dpx(48));
+
+        TextView cancel = text(this, "ارفض الشهادة الجديدة", 15, RED, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, this));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { overlay.setVisibility(View.GONE); }
+        });
+        add(sheet, cancel, MATCH_PARENT, dpx(48), dpx(12));
 
         ScrollView sc = new ScrollView(this);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
