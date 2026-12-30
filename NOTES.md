@@ -480,3 +480,30 @@ new certificate and keeps the pinned one). The emphasis on that sheet stays on t
 current certificate.
 
 Build: versionCode 69 / versionName 6.9, invite code format v3.
+
+## v70 — the white theme, and a way out of a changed certificate
+
+The theme is a token change, not a rewrite: Ui.java holds every colour, so BG / CARD / FIELD / STROKE /
+ACCENT / TXT / MUTED / GREEN / RED became the light values (page #F2F3F5, card #FFFFFF, hairline
+#E7E9EE, field #F5F6F8, accent and primary #0E7A46, text #161A22, muted #6C7484, red #D23A3F), the
+gradient on the primary button became the same green, the nav and the sheets became white, and the
+status and navigation bars ask for dark icons because a light page needs them. No screen changed its
+structure.
+
+The certificate problem on his phone: the pin is the router's public key, remembered on the first
+successful login and compared on every handshake, so a firmware update that regenerated the router's
+key is enough to stop the connection. v69 already had a way to accept the new key, but the emphasised
+button on the sheet was the one that refused, and the sheet never said which one solves it. v70:
+- the sheet names the old fingerprint and the new one, says in plain Arabic what a changed certificate
+  means (router replaced, reset or updated, or someone on the same Wi-Fi pretending), and says that the
+  connection stops until he decides;
+- the accept action is a full sentence with a line above it explaining that the new fingerprint is
+  stored in place of the old one and will be what the next connection compares against;
+- the connect screen carries a «شهادة الراوتر» row that opens the same sheet with no session, which is
+  exactly the state a mismatch leaves him in, since the nav and settings are hidden while disconnected;
+- Settings' action is now «نسيت شهادة الراوتر — سجّلها من جديد», which forgets the pin so the next
+  handshake learns the certificate that answers.
+The check is untouched: an unexpected certificate still fails the handshake before a request is written,
+and only an explicit tap records a new one.
+
+Build: versionCode 70 / versionName 7.0, invite code format v3.

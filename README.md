@@ -14,8 +14,16 @@ counters). `BUILD.md` has the aapt2 + javac + d8 + apksigner build chain.
   `Tls`/`BcTls` (the router only speaks TLS 1.0/1.1), `Diag`, `UiFetch`, `FileShareProvider`, `HelloProbe`.
 - `res/`, `libs/` (BouncyCastle bcprov/bcutil/bctls), `AndroidManifest.xml`.
 
-## Current build: v69 (versionCode 69, versionName 6.9)
+## Current build: v70 (versionCode 70, versionName 7.0)
 
+- v70 is the white theme, applied to the app itself: one page colour, white cards, one deep green
+  primary action, green icon tiles, dark text, the same type scale, spacing and 48dp targets, RTL
+  throughout. The tokens live in `Ui.java`; every screen follows them.
+- v70 also reworks the certificate sheet: the old fingerprint and the new one are named and explained
+  in plain Arabic, the accept action says what it does and that the new fingerprint is stored in place
+  of the old one, and the connect screen carries a «شهادة الراوتر» action so the sheet is reachable
+  with no session. Settings' re-trust action is now «نسيت شهادة الراوتر — سجّلها من جديد». The check
+  itself is unchanged: an unexpected certificate still stops the connection before a request.
 - v69 closes the fourth review: the CGI parser only reads a record header at the start of a line (a device
   named «Ahmed [TV]» used to split its own record), the quota screens say «مش متقاس» for a device the phone
   never measured instead of showing the whole quota as free, the usage file is written through a temp file

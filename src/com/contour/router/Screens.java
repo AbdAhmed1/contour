@@ -60,7 +60,7 @@ class Screens {
     private LinearLayout bar(int pct, int color, float heightDp) {
         LinearLayout track = new LinearLayout(c);
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setBackground(round(0xFF232A38, heightDp / 2f, c));
+        track.setBackground(round(0xFFE7E9EE, heightDp / 2f, c));
         track.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         int p = Math.max(0, Math.min(100, pct));
         if (p > 0) {
@@ -191,7 +191,7 @@ class Screens {
         int pct = a.usage.percent(UsageStore.SELF);
         LinearLayout bwrap = new LinearLayout(c);
         bwrap.setOrientation(LinearLayout.VERTICAL);
-        bwrap.addView(bar(pct, pct >= 100 ? RED : pct >= 80 ? 0xFFF0B429 : ACCENT, 6),
+        bwrap.addView(bar(pct, pct >= 100 ? RED : pct >= 80 ? 0xFFB26B00 : ACCENT, 6),
                 new LinearLayout.LayoutParams(MATCH_PARENT, dpx(6)));
         LinearLayout.LayoutParams bwp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         bwp.setMargins(0, dpx(12), 0, 0);
@@ -212,13 +212,13 @@ class Screens {
         }
         if (!a.usageAccess) {
             LinearLayout warn = a.hrow();
-            warn.setBackground(roundStroke(0x14F0B429, 0x33F0B429, 12, 1, c));
+            warn.setBackground(roundStroke(0x1AB26B00, 0x33B26B00, 12, 1, c));
             warn.setPadding(dpx(12), dpx(10), dpx(12), dpx(10));
-            TextView wt = text(c, "محتاج إذن «الوصول للاستخدام» عشان أقيس", 11, 0xFFF0B429, false);
+            TextView wt = text(c, "محتاج إذن «الوصول للاستخدام» عشان أقيس", 11, 0xFFB26B00, false);
             LinearLayout.LayoutParams wtlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
             wtlp.weight = 1;
             warn.addView(wt, wtlp);
-            TextView go = text(c, "افتح", 11, 0xFFF0B429, true);
+            TextView go = text(c, "افتح", 11, 0xFFB26B00, true);
             go.setPadding(dpx(10), 0, 0, 0);
             go.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { a.openUsageAccess(); }
@@ -286,7 +286,7 @@ class Screens {
         LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         chipLp.setMargins(dpx(10), 0, dpx(10), 0);
         alRow.addView(chip(unread > 0 ? String.valueOf(unread) : "مفيش",
-                unread > 0 ? 0xFFF0B429 : MUTED), chipLp);
+                unread > 0 ? 0xFFB26B00 : MUTED), chipLp);
         alCard.addView(alRow, new LinearLayout.LayoutParams(MATCH_PARENT, dpx(28)));
         alCard.setClickable(true);
         alCard.setOnClickListener(new View.OnClickListener() {
@@ -401,7 +401,7 @@ class Screens {
         LinearLayout acts = a.hrow();
         TextView quotaBtn = text(c, "تحديد الكوتة", 13, ACCENT, true);
         quotaBtn.setGravity(Gravity.CENTER);
-        quotaBtn.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, c));
+        quotaBtn.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 12, 1, c));
         quotaBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { a.openQuotaSheet(h.mac, "كوتة " + h.name, h); }
         });
@@ -410,7 +410,7 @@ class Screens {
         acts.addView(quotaBtn, qp);
         TextView blockBtn = text(c, "حظر", 13, RED, true);
         blockBtn.setGravity(Gravity.CENTER);
-        blockBtn.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, c));
+        blockBtn.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 12, 1, c));
         blockBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { a.blockHost(h); }
         });
@@ -452,7 +452,7 @@ class Screens {
         LinearLayout shell = new LinearLayout(c);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        shell.setBackground(round(0xFF171B26, 24, c));
+        shell.setBackground(round(0xFFFFFFFF, 24, c));
         ScrollView sc = new ScrollView(c);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(sheet, new ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -467,7 +467,7 @@ class Screens {
         a.placeSheet(shell, 0, 40);
 
         View grip = new View(c);
-        grip.setBackground(round(0xFF2A3040, 4, c));
+        grip.setBackground(round(0xFFE7E9EE, 4, c));
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dpx(40), dpx(4));
         gp.gravity = Gravity.CENTER_HORIZONTAL;
         sheet.addView(grip, gp);
@@ -576,7 +576,7 @@ class Screens {
                 for (int i = 0; i < presetViews.size(); i++) {
                     boolean on = amount[0] == presets[i];
                     presetViews.get(i).setTextColor(on ? ACCENT : MUTED);
-                    presetViews.get(i).setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF,
+                    presetViews.get(i).setBackground(roundStroke(on ? 0xFFEDF4EF : 0x00FFFFFF,
                             on ? ACCENT : STROKE, 10, 1, c));
                 }
             }
@@ -626,7 +626,7 @@ class Screens {
             final boolean on = at100[0].equals(k);
             LinearLayout opt = new LinearLayout(c);
             opt.setOrientation(LinearLayout.VERTICAL);
-            opt.setBackground(roundStroke(on ? 0xFF1B1A2E : CARD, on ? ACCENT : CARD_STROKE, 14, 1, c));
+            opt.setBackground(roundStroke(on ? 0xFFEDF4EF : CARD, on ? ACCENT : CARD_STROKE, 14, 1, c));
             opt.setPadding(dpx(14), dpx(8), dpx(14), dpx(8));
             TextView ot = text(c, opts[i], 15, TXT, true);
             TextView os = text(c, subs[i], 11, MUTED, false);
@@ -1053,7 +1053,7 @@ class Screens {
         if (!in.stale) {
             TextView code = text(c, in.isMember() ? "الكود" : "كود الضيف", 13, ACCENT, true);
             code.setGravity(Gravity.CENTER);
-            code.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, c));
+            code.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 12, 1, c));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, dpx(44));
             clp.weight = 1;
             code.setOnClickListener(new View.OnClickListener() {
@@ -1070,7 +1070,7 @@ class Screens {
         if (in.active()) {
             TextView cancel = text(c, "إلغاء", 13, RED, true);
             cancel.setGravity(Gravity.CENTER);
-            cancel.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, c));
+            cancel.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 12, 1, c));
             LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(0, dpx(44));
             xlp.weight = 1;
             if (count > 0) xlp.setMargins(dpx(8), 0, 0, 0);
@@ -1122,7 +1122,7 @@ class Screens {
         LinearLayout sheet = new LinearLayout(c);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, c));
+        sheet.setBackground(round(0xFFFFFFFF, 24, c));
         sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
 
         TextView who = text(c, in.guest == null || in.guest.isEmpty() ? "ضيف" : in.guest, 18, TXT, true);
@@ -1172,7 +1172,7 @@ class Screens {
         LinearLayout sheet = new LinearLayout(c);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, c));
+        sheet.setBackground(round(0xFFFFFFFF, 24, c));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(c, "تلغي إذن " + in.guest + "؟", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -1183,7 +1183,7 @@ class Screens {
 
         TextView yes = text(c, "أيوه، الغيه", 15, RED, true);
         yes.setGravity(Gravity.CENTER);
-        yes.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, c));
+        yes.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, c));
         yes.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 a.overlay().setVisibility(View.GONE);
@@ -1277,7 +1277,7 @@ class Screens {
             boolean on = key.equals(a.inviteRole);
             TextView ch = text(c, roleLabels[i], 13, on ? ACCENT : MUTED, true);
             ch.setGravity(Gravity.CENTER);
-            ch.setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF, on ? ACCENT : STROKE, 10, 1, c));
+            ch.setBackground(roundStroke(on ? 0xFFEDF4EF : 0x00FFFFFF, on ? ACCENT : STROKE, 10, 1, c));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dpx(44));
             lp.weight = 1;
             if (i > 0) lp.setMargins(dpx(8), 0, 0, 0);
@@ -1442,14 +1442,14 @@ class Screens {
                 boolean unlimited = unlimitedChoice && unlimitedFlag(which);
                 if (noLimit != null) {
                     noLimit.setTextColor(unlimited ? ACCENT : MUTED);
-                    noLimit.setBackground(roundStroke(unlimited ? 0xFF1B1A2E : 0x00FFFFFF,
+                    noLimit.setBackground(roundStroke(unlimited ? 0xFFEDF4EF : 0x00FFFFFF,
                             unlimited ? ACCENT : STROKE, 10, 1, c));
                 }
                 for (int i = 0; i < views.size(); i++) {
                     boolean on = !unlimited && now == values[i];
-                    views.get(i).setTextColor(on ? ACCENT : (unlimited ? 0xFF56607A : MUTED));
-                    views.get(i).setBackground(roundStroke(on ? 0xFF1B1A2E : 0x00FFFFFF,
-                            on ? ACCENT : (unlimited ? 0xFF232A38 : STROKE), 10, 1, c));
+                    views.get(i).setTextColor(on ? ACCENT : (unlimited ? 0xFF6C7484 : MUTED));
+                    views.get(i).setBackground(roundStroke(on ? 0xFFEDF4EF : 0x00FFFFFF,
+                            on ? ACCENT : (unlimited ? 0xFFE7E9EE : STROKE), 10, 1, c));
                 }
             }
         });
@@ -1516,7 +1516,7 @@ class Screens {
             LinearLayout codeActs = a.hrow();
             TextView copyCode = text(c, "انسخ الكود", 13, ACCENT, true);
             copyCode.setGravity(Gravity.CENTER);
-            copyCode.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, c));
+            copyCode.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 12, 1, c));
             copyCode.setPadding(0, dpx(12), 0, dpx(12));
             copyCode.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -1604,7 +1604,7 @@ class Screens {
 
         TextView revoke = text(c, "إلغاء الإذن", 15, RED, true);
         revoke.setGravity(Gravity.CENTER);
-        revoke.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, c));
+        revoke.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, c));
         revoke.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmRevoke(in); }
         });

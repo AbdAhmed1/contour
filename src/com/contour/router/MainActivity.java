@@ -127,6 +127,9 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
+        /* a light page needs dark system icons, or the clock and the nav bar vanish into it */
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         prefs = getSharedPreferences("contour", MODE_PRIVATE);
         Pins.init(this);
         devMode = prefs.getBoolean("dev", false);
@@ -149,7 +152,7 @@ public class MainActivity extends Activity {
         nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setBackgroundColor(0xFF0C0F16);
+        nav.setBackgroundColor(0xFFFFFFFF);
         nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         nav.setPadding(dpx(4), dpx(8), dpx(4), dpx(8));
         nav.setVisibility(View.GONE);
@@ -240,7 +243,7 @@ public class MainActivity extends Activity {
         if (count != null) {
             TextView b = text(this, count, 13, MUTED, false);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+            b.setBackground(roundStroke(0xFFF0F1F4, STROKE, 9, 1, this));
             b.setMinWidth(dpx(26));
             b.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
             add(r, b, WRAP_CONTENT, WRAP_CONTENT, 0);
@@ -259,7 +262,7 @@ public class MainActivity extends Activity {
         add(r, text(this, label, 13, MUTED, false), WRAP_CONTENT, WRAP_CONTENT);
         TextView b = text(this, count, 13, MUTED, false);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+        b.setBackground(roundStroke(0xFFF0F1F4, STROKE, 9, 1, this));
         b.setMinWidth(dpx(26));
         b.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -299,7 +302,7 @@ public class MainActivity extends Activity {
         TextView b = text(this, s, 15, 0xFFFFFFFF, true);
         b.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF6A5AE0, 0xFF5344C9});
+                new int[]{0xFF0E7A46, 0xFF0B6539});
         g.setCornerRadius(dpx(16));
         b.setBackground(g);
         b.setPadding(0, dpx(16), 0, dpx(16));
@@ -309,7 +312,7 @@ public class MainActivity extends Activity {
     LinearLayout circleButton(int icon, int color) {
         LinearLayout b = new LinearLayout(this);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(circle(0xFF1A1F2B, this));
+        b.setBackground(circle(0xFFF3F4F7, this));
         b.addView(new Icon(this, icon, color, 17), new LinearLayout.LayoutParams(dpx(17), dpx(17)));
         return b;
     }
@@ -426,7 +429,7 @@ public class MainActivity extends Activity {
         stRow.setPadding(0, dpx(10), 0, 0);
         TextView stChip = text(this, "غير متصل", 13, RED, true);
         stChip.setGravity(Gravity.CENTER);
-        stChip.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
+        stChip.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 10, 1, this));
         stChip.setPadding(dpx(12), dpx(4), dpx(12), dpx(4));
         stRow.addView(stChip, new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         stRow.addView(text(this, "  مفيش جلسة لحد ما تدوس اتصال", 11f, MUTED, false),
@@ -454,7 +457,7 @@ public class MainActivity extends Activity {
         /* a guest with an invite does not need the router login: the code opens their own view */
         LinearLayout scanBtn = hrow();
         scanBtn.setGravity(Gravity.CENTER);
-        scanBtn.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 16, 1, this));
+        scanBtn.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 16, 1, this));
         scanBtn.addView(new Icon(this, Icon.QR, ACCENT, 18), new LinearLayout.LayoutParams(dpx(18), dpx(18)));
         TextView scanLbl = text(this, "امسح كود دعوة", 15, ACCENT, true);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -478,7 +481,7 @@ public class MainActivity extends Activity {
             matrixView.setGravity(Gravity.LEFT);
             matrixView.setTextIsSelectable(true);
             matrixView.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
-            matrixView.setBackground(round(0xFF10131B, 10, this));
+            matrixView.setBackground(round(0xFFEDEFF2, 10, this));
             add(col, matrixView, MATCH_PARENT, WRAP_CONTENT, dpx(8));
 
             TextView shareBtn = text(this, "مشاركة النتيجة", 13, ACCENT, true);
@@ -494,19 +497,19 @@ public class MainActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
-        hero.setPadding(0, dpx(44), 0, dpx(30));
+        hero.setPadding(0, dpx(28), 0, dpx(18));
 
         FrameLayout circle = new FrameLayout(this);
         GradientDrawable outer = new GradientDrawable();
         outer.setShape(GradientDrawable.OVAL);
-        outer.setColor(0xFF10131B);
-        outer.setStroke(dpx(1), 0xFF2A2545);
+        outer.setColor(0xFFEDEFF2);
+        outer.setStroke(dpx(1), 0xFFCFE3D6);
         circle.setBackground(outer);
-        Icon ri = new Icon(this, Icon.ROUTER, ACCENT, 54);
-        FrameLayout.LayoutParams rip = new FrameLayout.LayoutParams(dpx(54), dpx(54));
+        Icon ri = new Icon(this, Icon.ROUTER, ACCENT, 48);
+        FrameLayout.LayoutParams rip = new FrameLayout.LayoutParams(dpx(48), dpx(48));
         rip.gravity = Gravity.CENTER;
         circle.addView(ri, rip);
-        add(hero, circle, dpx(148), dpx(148));
+        add(hero, circle, dpx(128), dpx(128));
 
         if (devMode) {
             TextView mn = text(this, "TP-Link " + modelName, 13, MUTED, false);
@@ -554,6 +557,19 @@ public class MainActivity extends Activity {
         status.setVisibility(View.GONE);
         add(col, status, MATCH_PARENT, WRAP_CONTENT);
 
+        /* reachable even with no session, which is exactly when a changed certificate traps him:
+           the sheet explains both fingerprints and the one action that records the new one */
+        TextView certRow = text(this, "شهادة الراوتر", 13, ACCENT, true);
+        certRow.setGravity(Gravity.CENTER);
+        certRow.setPadding(0, dpx(10), 0, dpx(2));
+        certRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String ipNow = ipField.getText().toString().trim();
+                if (ipNow.isEmpty()) ipNow = "192.168.1.1";
+                router.useHost(ipNow);
+                showPinSheet();
+            }
+        });
         final TextView btn = bigButton("اتصال");
         btn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -612,6 +628,9 @@ public class MainActivity extends Activity {
             }
         });
         add(col, btn, MATCH_PARENT, dpx(54), dpx(8));
+        /* under the button: reachable in the state a changed certificate leaves him in, without
+           pushing the primary action off the first screen */
+        add(col, certRow, MATCH_PARENT, dpx(44), dpx(4));
 
 
         if (devMode) {
@@ -1264,7 +1283,7 @@ public class MainActivity extends Activity {
         LinearLayout refreshRow = hrow();
         TextView refresh = text(this, "تحديث القائمة", 13, ACCENT, true);
         refresh.setGravity(Gravity.CENTER);
-        refresh.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 10, 1, this));
+        refresh.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 10, 1, this));
         refresh.setPadding(dpx(14), dpx(6), dpx(14), dpx(6));
         refresh.setMinHeight(dpx(48));
         refresh.setOnClickListener(new View.OnClickListener() {
@@ -1288,7 +1307,7 @@ public class MainActivity extends Activity {
         blockedRow.addView(bl, bllp);
         TextView blockedCount = text(this, String.valueOf(blocked.size()), 13, MUTED, false);
         blockedCount.setGravity(Gravity.CENTER);
-        blockedCount.setBackground(roundStroke(0xFF12161F, STROKE, 9, 1, this));
+        blockedCount.setBackground(roundStroke(0xFFF0F1F4, STROKE, 9, 1, this));
         blockedCount.setMinWidth(dpx(26));
         blockedCount.setPadding(dpx(8), dpx(4), dpx(8), dpx(4));
         LinearLayout.LayoutParams bclp = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -1453,7 +1472,7 @@ public class MainActivity extends Activity {
         /* device type: a plain glyph, deliberately not button-shaped */
         LinearLayout.LayoutParams gip = new LinearLayout.LayoutParams(dpx(18), dpx(18));
         gip.setMargins(0, 0, dpx(8), 0);
-        card.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6B7488, 18), gip);
+        card.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6C7484, 18), gip);
 
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
@@ -1576,7 +1595,7 @@ public class MainActivity extends Activity {
 
             TextView un = text(this, "إلغاء الحظر", 13f, RED, false);
             un.setGravity(Gravity.CENTER);
-            un.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 10, 1, this));
+            un.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 10, 1, this));
             un.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
             un.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { unblock(h); }
@@ -1614,7 +1633,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
 
         LinearLayout top = hrow();
@@ -1686,7 +1705,7 @@ public class MainActivity extends Activity {
             card.setPadding(dpx(14), dpx(12), dpx(14), dpx(12));
 
             LinearLayout head = hrow();
-            head.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6B7488, 18),
+            head.addView(new Icon(this, h.type == 0 ? Icon.PLUG : Icon.WIFI, 0xFF6C7484, 18),
                     new LinearLayout.LayoutParams(dpx(18), dpx(18)));
             TextView name = text(this, h.name, 15, TXT, true);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, WRAP_CONTENT);
@@ -2029,7 +2048,7 @@ public class MainActivity extends Activity {
         TextView tg = text(this, statEnabled ? "إيقاف التسجيل" : "تشغيل التسجيل", 13,
                 statEnabled ? RED : ACCENT, false);
         tg.setGravity(Gravity.CENTER);
-        tg.setBackground(roundStroke(0x00FFFFFF, statEnabled ? 0xFF5A2A32 : 0xFF23405C, 10, 1, this));
+        tg.setBackground(roundStroke(0x00FFFFFF, statEnabled ? 0xFFF0C9CB : 0xFFCFE3D6, 10, 1, this));
         tg.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         tg.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setStat(!statEnabled); }
@@ -2041,7 +2060,7 @@ public class MainActivity extends Activity {
         sbtn.addView(sp2, s2p);
         TextView rs = text(this, "تصفير العدادات", 13f, MUTED, false);
         rs.setGravity(Gravity.CENTER);
-        rs.setBackground(roundStroke(0x00FFFFFF, 0xFF1A1F2B, 10, 1, this));
+        rs.setBackground(roundStroke(0x00FFFFFF, 0xFFF3F4F7, 10, 1, this));
         rs.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         rs.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { resetStat(); }
@@ -2141,7 +2160,7 @@ public class MainActivity extends Activity {
 
     View divider() {
         View v = new View(this);
-        v.setBackgroundColor(0xFF1A1F2B);
+        v.setBackgroundColor(0xFFF3F4F7);
         return v;
     }
 
@@ -2196,7 +2215,7 @@ public class MainActivity extends Activity {
         add(toolsCard, netRow, MATCH_PARENT, WRAP_CONTENT);
         add(toolsCard, divider(), MATCH_PARENT, 1);
         LinearLayout alRow = infoRow("التنبيهات", usage.unreadAlerts() > 0 ? usage.unreadAlerts() + " جديد" : "مفيش",
-                usage.unreadAlerts() > 0 ? 0xFFF0B429 : MUTED);
+                usage.unreadAlerts() > 0 ? 0xFFB26B00 : MUTED);
         alRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAlerts(); }
         });
@@ -2322,7 +2341,7 @@ public class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(0xFF171B26, 22, this));
+        box.setBackground(round(0xFFFFFFFF, 22, this));
         box.setPadding(dpx(20), dpx(20), dpx(20), dpx(16));
         TextView t = text(this, title, 15, TXT, true);
         t.setGravity(Gravity.RIGHT);
@@ -2337,7 +2356,7 @@ public class MainActivity extends Activity {
         TextView ok = text(this, okText, 15, 0xFFFFFFFF, true);
         ok.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF6A5AE0, 0xFF5344C9});
+                new int[]{0xFF0E7A46, 0xFF0B6539});
         g.setCornerRadius(dpx(14));
         ok.setBackground(g);
         ok.setPadding(0, dpx(13), 0, dpx(13));
@@ -2645,7 +2664,7 @@ public class MainActivity extends Activity {
 
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(round(0xFF171B26, 22, this));
+        sheet.setBackground(round(0xFFFFFFFF, 22, this));
         sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(16));
 
         LinearLayout top = hrow();
@@ -2689,7 +2708,7 @@ public class MainActivity extends Activity {
         LinearLayout acts = hrow();
         TextView spd = text(this, "تحديد السرعة", 13, ACCENT, true);
         spd.setGravity(Gravity.CENTER);
-        spd.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, this));
+        spd.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 12, 1, this));
         spd.setPadding(0, dpx(12), 0, dpx(12));
         spd.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { overlay.setVisibility(View.GONE); openSpeedSheet(h); }
@@ -2700,7 +2719,7 @@ public class MainActivity extends Activity {
 
         TextView blk = text(this, "حظر دائم", 13, RED, true);
         blk.setGravity(Gravity.CENTER);
-        blk.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, this));
+        blk.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 12, 1, this));
         blk.setPadding(0, dpx(12), 0, dpx(12));
         blk.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { overlay.setVisibility(View.GONE); blockHost(h); }
@@ -2717,7 +2736,7 @@ public class MainActivity extends Activity {
         TextView save = text(this, "حفظ الاسم", 15, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF6A5AE0, 0xFF5344C9});
+                new int[]{0xFF0E7A46, 0xFF0B6539});
         g.setCornerRadius(dpx(14));
         save.setBackground(g);
         save.setPadding(0, dpx(13), 0, dpx(13));
@@ -2814,7 +2833,7 @@ public class MainActivity extends Activity {
 
         LinearLayout warn = new LinearLayout(this);
         warn.setOrientation(LinearLayout.VERTICAL);
-        warn.setBackground(roundStroke(0xFF171B26, 0xFF5A4A2A, 16, 1, this));
+        warn.setBackground(roundStroke(0xFFFFFFFF, 0xFF5A4A2A, 16, 1, this));
         warn.setPadding(dpx(16), dpx(12), dpx(16), dpx(12));
         TextView w1 = text(this, "الموبايل هيفصل عن الواي فاي دلوقتي", 15, 0xFFE8C56A, true);
         w1.setGravity(Gravity.RIGHT);
@@ -2866,7 +2885,7 @@ public class MainActivity extends Activity {
         row.addView(v, vlp);
         TextView cp = text(this, "نسخ", 13f, ACCENT, false);
         cp.setGravity(Gravity.CENTER);
-        cp.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 10, 1, this));
+        cp.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 10, 1, this));
         cp.setPadding(dpx(12), dpx(8), dpx(12), dpx(8));
         cp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
@@ -2915,7 +2934,7 @@ public class MainActivity extends Activity {
             g.setCornerRadius(dpx(12));
             btn.setBackground(g);
         } else {
-            btn.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 12, 1, this));
+            btn.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 12, 1, this));
         }
         btn.setPadding(dpx(12), dpx(11), dpx(12), dpx(11));
         btn.setMinWidth(dpx(96));
@@ -2992,7 +3011,7 @@ public class MainActivity extends Activity {
         TextView go = text(this, "ابدأ الفحص", 15, 0xFFFFFFFF, true);
         go.setGravity(Gravity.CENTER);
         GradientDrawable gg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF6A5AE0, 0xFF5344C9});
+                new int[]{0xFF0E7A46, 0xFF0B6539});
         gg.setCornerRadius(dpx(14));
         go.setBackground(gg);
         go.setPadding(0, dpx(13), 0, dpx(13));
@@ -3036,7 +3055,7 @@ public class MainActivity extends Activity {
 
         TextView run = text(this, "ابدأ فحص الراوتر", 15, ACCENT, true);
         run.setGravity(Gravity.CENTER);
-        run.setBackground(roundStroke(0x00FFFFFF, 0xFF23405C, 14, 1, this));
+        run.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 14, 1, this));
         run.setPadding(0, dpx(13), 0, dpx(13));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         rlp.setMargins(0, dpx(12), 0, 0);
@@ -3283,7 +3302,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(10), dpx(18), dpx(18));
         /* keep the sheet above the bottom nav bar and let it scroll on short screens */
         ScrollView sc = new ScrollView(this);
@@ -3292,7 +3311,7 @@ public class MainActivity extends Activity {
         placeSheet(sc, 0, 30);
 
         View grip = new View(this);
-        grip.setBackground(round(0xFF2A3040, 4, this));
+        grip.setBackground(round(0xFFE7E9EE, 4, this));
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dpx(40), dpx(4));
         gp.gravity = Gravity.CENTER_HORIZONTAL;
         sheet.addView(grip, gp);
@@ -3517,23 +3536,25 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "شهادة الراوتر اتغيرت", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
-        TextView sub = text(this, "الموبايل بيسجل شهادة الراوتر أول مرة يدخل عليه، وبعد كده يرفض أي شهادة تانية. "
-                + "الشهادة اللي بترد دلوقتي مش هي المسجلة. يا إما الراوتر اتغير، يا إما حد تاني على نفس الواي فاي "
-                + "بيحاول ياخد باسورد الراوتر. متكملش غير لو انت اللي غيّرت الراوتر.", 13, MUTED, false);
+        TextView sub = text(this, "شهادة الراوتر اللي بترد عليك دلوقتي غير الشهادة اللي الموبايل حفظها أول مرة دخلت "
+                + "على الراوتر ده. ده يحصل لو الراوتر اتغير، أو اتفرمت، أو خد تحديث غيّر شهادته. "
+                + "ولو مفيش حاجة من دي حصلت، يبقى ممكن حد تاني على نفس الواي فاي بيحاول ياخد باسورد الراوتر.\n\n"
+                + "البصمة القديمة والمشغولة دلوقتي تحت. لو انت اللي غيرت الراوتر أو حدّثته، اقبل الجديدة وكمّل عادي؛ "
+                + "ولو مش متأكد، سيبها زي ما هي واقفل — الاتصال مش هيكمل غير لما تقرر.", 13, MUTED, false);
         sub.setPadding(0, dpx(8), 0, 0);
         add(sheet, sub, MATCH_PARENT, WRAP_CONTENT);
 
         LinearLayout fp = cardBox();
         String was = Pins.shortForm(Pins.pinned(ip));
         String now = Pins.shortForm(Pins.current(ip));
-        add(fp, infoRow("الشهادة المسجلة", was.isEmpty() ? "لسه ماتسجلتش" : was, was.isEmpty() ? MUTED : GREEN),
+        add(fp, infoRow("البصمة القديمة (المحفوظة)", was.isEmpty() ? "لسه ماتسجلتش" : was, was.isEmpty() ? MUTED : GREEN),
                 MATCH_PARENT, WRAP_CONTENT);
         add(fp, divider(), MATCH_PARENT, 1);
-        add(fp, infoRow("الشهادة الجديدة", now.isEmpty() ? "—" : now, RED), MATCH_PARENT, WRAP_CONTENT);
+        add(fp, infoRow("البصمة الجديدة (اللي بترد دلوقتي)", now.isEmpty() ? "—" : now, RED), MATCH_PARENT, WRAP_CONTENT);
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
         /* the emphasised button never changes trust: it is the one that leaves everything as it is */
@@ -3543,9 +3564,14 @@ public class MainActivity extends Activity {
         });
         add(sheet, cancel, MATCH_PARENT, dpx(48), dpx(16));
 
-        TextView trust = text(this, "أنا غيرت الراوتر — اثق في الشهادة الجديدة", 15, RED, true);
+        TextView acceptHint = text(this, "لو انت اللي غيّرت الراوتر أو حدّثته، دوس هنا: البصمة الجديدة هتتحفظ مكان "
+                + "القديمة، والمرة الجاية هتقارن بيها.", 11, MUTED, false);
+        acceptHint.setPadding(0, dpx(14), 0, dpx(6));
+        add(sheet, acceptHint, MATCH_PARENT, WRAP_CONTENT);
+
+        TextView trust = text(this, "اقبل الشهادة الجديدة وكمّل", 15, RED, true);
         trust.setGravity(Gravity.CENTER);
-        trust.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, this));
+        trust.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, this));
         trust.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Pins.trust(ip);
@@ -3576,7 +3602,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "ثقة شهادة الراوتر", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -3594,15 +3620,15 @@ public class MainActivity extends Activity {
         add(sheet, fp, MATCH_PARENT, WRAP_CONTENT, dpx(14));
 
         if (Pins.has(router.host)) {
-            TextView forget = text(this, "امسح الثقة (لو غيرت الراوتر)", 15, RED, true);
+            TextView forget = text(this, "نسيت شهادة الراوتر — سجّلها من جديد", 15, RED, true);
             forget.setGravity(Gravity.CENTER);
-            forget.setBackground(roundStroke(0x00FFFFFF, 0xFF5A2A32, 14, 1, this));
+            forget.setBackground(roundStroke(0x00FFFFFF, 0xFFF0C9CB, 14, 1, this));
             forget.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Pins.forget(router.host);
                     overlay.setVisibility(View.GONE);
                     showSettings();
-                    toast("الثقة اتمسحت — أول اتصال هيسجل شهادة الراوتر الجديدة");
+                    toast("شهادة الراوتر اتمسحت — أول اتصال هيسجل الشهادة اللي بترد");
                 }
             });
             add(sheet, forget, MATCH_PARENT, dpx(48), dpx(16));
@@ -3637,7 +3663,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "دخول الضيف", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -3656,7 +3682,7 @@ public class MainActivity extends Activity {
 
         TextView type = text(this, "اكتب الكود", 15, ACCENT, true);
         type.setGravity(Gravity.CENTER);
-        type.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 16, 1, this));
+        type.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 16, 1, this));
         type.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 overlay.setVisibility(View.GONE);
@@ -3690,7 +3716,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "اكتب الكود", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -3865,7 +3891,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(18), dpx(18), dpx(18));
 
         add(sheet, text(this, "إذن من رابط خارج التطبيق", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -3876,7 +3902,7 @@ public class MainActivity extends Activity {
 
         TextView open = text(this, "افتحه", 15, ACCENT, true);
         open.setGravity(Gravity.CENTER);
-        open.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 14, 1, this));
+        open.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 14, 1, this));
         open.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 overlay.setVisibility(View.GONE);
@@ -4057,7 +4083,7 @@ public class MainActivity extends Activity {
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        sheet.setBackground(round(0xFF171B26, 24, this));
+        sheet.setBackground(round(0xFFFFFFFF, 24, this));
         sheet.setPadding(dpx(18), dpx(16), dpx(18), dpx(18));
 
         add(sheet, text(this, "اقفل الضيف من الراوتر", 18, TXT, true), MATCH_PARENT, WRAP_CONTENT);
@@ -4236,7 +4262,7 @@ public class MainActivity extends Activity {
             tp.setColor(0xFF7C8598);
             tp.setTextSize(dp(c, 11f));
             tp.setAntiAlias(true);
-            grid.setColor(0xFF232A38);
+            grid.setColor(0xFFE7E9EE);
             grid.setStrokeWidth(Math.max(1f, dp(c, 1)));
         }
 
@@ -4289,7 +4315,7 @@ public class MainActivity extends Activity {
 
             grid.setColor(0xFF3A4256);
             cv.drawLine(plotL, plotB, plotR, plotB, grid);
-            grid.setColor(0xFF232A38);
+            grid.setColor(0xFFE7E9EE);
 
             tp.setTextAlign(Paint.Align.LEFT);
             cv.drawText("-60 د", plotL, h - dp(getContext(), 3), tp);

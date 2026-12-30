@@ -118,7 +118,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         FrameLayout frame = new FrameLayout(this);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(this, 240), dp(this, 240));
         flp.gravity = Gravity.CENTER_HORIZONTAL;
-        frame.setBackground(roundStroke(0x00000000, 0xFF6A5AE0, 18, 2, this));
+        frame.setBackground(roundStroke(0x00000000, 0xFF0E7A46, 18, 2, this));
         overlay.addView(frame, flp);
 
         status = text(this, "وجّه الكاميرا ناحية الكود", 13, TXT, false);
@@ -147,7 +147,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
                             : Camera.Parameters.FLASH_MODE_OFF);
                     cam.setParameters(p);
                     torch.setTextColor(torchOn ? ACCENT : MUTED);
-                    torch.setBackground(roundStroke(torchOn ? 0xFF1B1A2E : 0x00FFFFFF,
+                    torch.setBackground(roundStroke(torchOn ? 0xFFEDF4EF : 0x00FFFFFF,
                             torchOn ? ACCENT : STROKE, 12, 1, ScanActivity.this));
                 } catch (Throwable t) {
                     status.setText("الكشاف مش شغال على الكاميرا دي");
@@ -158,7 +158,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
 
         TextView typeInstead = text(this, "اكتب الكود", 13, ACCENT, true);
         typeInstead.setGravity(Gravity.CENTER);
-        typeInstead.setBackground(roundStroke(0x00FFFFFF, 0xFF2A2545, 12, 1, this));
+        typeInstead.setBackground(roundStroke(0x00FFFFFF, 0xFFCFE3D6, 12, 1, this));
         typeInstead.setPadding(dp(this, 16), dp(this, 12), dp(this, 16), dp(this, 12));
         typeInstead.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

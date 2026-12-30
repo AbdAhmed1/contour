@@ -15,19 +15,19 @@ import android.widget.TextView;
 
 public class Ui {
 
-    public static final int BG = 0xFF0A0C12;
-    public static final int CARD = 0xFF141821;
-    public static final int CARD2 = 0xFF11151E;
-    public static final int FIELD = 0xFF171C27;
-    public static final int STROKE = 0xFF1E2430;
-    public static final int FIELD_STROKE = 0xFF39445C;
-    public static final int CARD_STROKE = 0xFF2A3446;
-    public static final int ACCENT = 0xFF7C6CF6;
-    public static final int ACCENT_DIM = 0xFF2A2545;
-    public static final int TXT = 0xFFEDEFF5;
-    public static final int MUTED = 0xFF7C8598;
-    public static final int GREEN = 0xFF2FD07A;
-    public static final int RED = 0xFFF2555A;
+    public static final int BG = 0xFFF2F3F5;
+    public static final int CARD = 0xFFFFFFFF;
+    public static final int CARD2 = 0xFFF7F8FA;
+    public static final int FIELD = 0xFFF5F6F8;
+    public static final int STROKE = 0xFFE7E9EE;
+    public static final int FIELD_STROKE = 0xFFE3E6EC;
+    public static final int CARD_STROKE = 0xFFE7E9EE;
+    public static final int ACCENT = 0xFF0E7A46;
+    public static final int ACCENT_DIM = 0xFFE8F2EC;
+    public static final int TXT = 0xFF161A22;
+    public static final int MUTED = 0xFF6C7484;
+    public static final int GREEN = 0xFF0E7A46;
+    public static final int RED = 0xFFD23A3F;
 
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
